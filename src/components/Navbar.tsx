@@ -19,6 +19,7 @@ interface NavbarProps {
   dark: boolean;
   setDark: (d: boolean) => void;
   activeBookingCount: number;
+  onToggleShortcuts?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -29,6 +30,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   dark,
   setDark,
   activeBookingCount,
+  onToggleShortcuts,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const t = COPY[lang].nav;
@@ -121,6 +123,20 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             {currency === 'VND' ? 'VNĐ' : 'USD'}
           </button>
+
+          {/* Keyboard Shortcuts Legend Pill */}
+          {onToggleShortcuts && (
+            <button
+              type="button"
+              data-testid="shortcut-legend-trigger"
+              onClick={onToggleShortcuts}
+              className="hidden sm:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] font-mono-num text-xs font-bold text-[var(--vg-accent)] transition-colors hover:border-[var(--vg-accent)] cursor-pointer"
+              aria-label={lang === 'en' ? 'Studio keyboard shortcuts (?)' : 'Phím tắt Studio (?)'}
+              title={lang === 'en' ? 'Studio shortcuts (?)' : 'Phím tắt Studio (?)'}
+            >
+              ?
+            </button>
+          )}
 
           {/* Swiss Performance Daylight / Obsidian Lab Mode Toggle */}
           <button

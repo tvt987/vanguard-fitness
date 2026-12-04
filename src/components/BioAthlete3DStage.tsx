@@ -16,6 +16,14 @@ import {
   type BioTelemetrySnapshot,
   type BodySystemId,
 } from '../engines/bioAthlete3dEngine';
+import {
+  STUDIO_EVENTS,
+  clampFrameDelta,
+  createFpsTelemetryTracker,
+  createRafLifecycleController,
+  resolveMotionScale,
+  smoothExpAlpha,
+} from '../engines/studioRuntime';
 import type { Lang } from '../i18n/translations';
 import {
   AlertTriangleIcon,
@@ -117,11 +125,17 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     DEFAULT_BIO_STUDIO_STATE
   );
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [simPaused, setSimPaused] = useState(false);
 
+  const stageRootRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
   const stateRef = useRef<BioStudioState>(studioState);
   const darkRef = useRef<boolean>(dark);
+  const simPausedRef = useRef<boolean>(false);
+  const reducedMotionRef = useRef<boolean>(false);
+  const fpsTextRef = useRef<HTMLSpanElement | null>(null);
+  const fpsDotRef = useRef<HTMLSpanElement | null>(null);
 
   const telemetry = useMemo(
     () => computeBioTelemetry(studioState.intensityW, studioState.acwr),
@@ -142,6 +156,16 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
   useEffect(() => {
     darkRef.current = dark;
   }, [dark]);
+
+  useEffect(() => {
+    simPausedRef.current = simPaused;
+    if (fpsTextRef.current && simPaused) {
+      fpsTextRef.current.textContent = lang === 'en' ? 'PAUSED' : 'TẠM DỪNG';
+    }
+    if (fpsDotRef.current) {
+      fpsDotRef.current.style.backgroundColor = simPaused ? '#f59e0b' : '#a3e635';
+    }
+  }, [simPaused, lang]);
 
   // Smooth interactive orbit & camera state kept in refs for 60fps zero-rerender loop
   const orbitRef = useRef({
@@ -1156,13 +1180,15 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     resizeObserver.observe(container);
 
     // =========================================================================
-    // 4. 60FPS DETERMINISTIC KINEMATICS & PBR MATERIAL ANIMATION LOOP
+    // 4. 60/120HZ DETERMINISTIC KINEMATICS & ZERO-WASTE rAF LIFECYCLE LOOP
     // =========================================================================
     let rafId = 0;
     let lastTime = performance.now();
     let phaseRad = 0.65; // Start in dynamic mid-stride athletic pose!
     let elapsedSec = 0;
     let beltTravel = 0;
+    const lifecycle = createRafLifecycleController(!document.hidden, true);
+    const fpsTracker = createFpsTelemetryTracker(500);
 
     const tmpColor = new THREE.Color();
     const bgTarget = new THREE.Color();
@@ -1170,12 +1196,59 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     const bezelTarget = new THREE.Color();
     const emeraldColor = new THREE.Color(0x10b981);
     const cyanColor = new THREE.Color(0x06b6d4);
+    const dangerRedColor = new THREE.Color(0xef4444);
+    const xrayShellDarkColor = new THREE.Color(0x38bdf8);
+    const xrayShellLightColor = new THREE.Color(0x475569);
+    const solidShellDarkColor = new THREE.Color(0x2c3648);
+    const solidShellLightColor = new THREE.Color(0x222a36);
+    const heartTargetColor = new THREE.Color();
+    const beadDeloadColor = new THREE.Color(0xa7f3d0);
+    const beadWhiteColor = new THREE.Color(0xffffff);
+    const muscleTargetColor = new THREE.Color();
+
+    // Respect OS prefers-reduced-motion dynamically
+    const motionMql =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    reducedMotionRef.current = motionMql ? motionMql.matches : false;
+    const handleReducedMotionChange = (ev: MediaQueryListEvent) => {
+      reducedMotionRef.current = ev.matches;
+    };
+    motionMql?.addEventListener?.('change', handleReducedMotionChange);
+
+    // Wire VIP Pro Studio Play/Pause (Space) & Reset Camera (R) hotkeys
+    const handleStudioToggleSim = () => {
+      setSimPaused((prev) => !prev);
+    };
+    const handleStudioResetCam = () => {
+      orbitRef.current.userYawOffset = 0;
+      orbitRef.current.userPitchOffset = 0;
+      setStudioState((prev) => ({ ...prev, cameraMode: 'studio_orbit' }));
+    };
+    window.addEventListener(STUDIO_EVENTS.toggleSim, handleStudioToggleSim);
+    window.addEventListener(STUDIO_EVENTS.resetCamera, handleStudioResetCam);
 
     const animate = (now: number) => {
+      if (!lifecycle.shouldRun()) {
+        rafId = 0;
+        return;
+      }
       rafId = window.requestAnimationFrame(animate);
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const rawFrameMs = now - lastTime;
+      const dt = clampFrameDelta(now, lastTime, 0.05);
       lastTime = now;
-      elapsedSec += dt;
+      const motionScale = resolveMotionScale(reducedMotionRef.current, simPausedRef.current);
+      const simDt = dt * motionScale;
+      elapsedSec += simDt;
+
+      // Throttled 500ms FPS / Frame-Time telemetry pill via DOM ref (0 React re-renders)
+      const fpsSnap = fpsTracker.recordFrame(rawFrameMs, now);
+      if (fpsSnap && fpsTextRef.current && !simPausedRef.current) {
+        fpsTextRef.current.textContent = reducedMotionRef.current
+          ? `${fpsSnap.label} · RM`
+          : fpsSnap.label;
+      }
 
       const st = stateRef.current;
       const tel = telemetryRef.current;
@@ -1185,9 +1258,14 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
       const h = handlesRef.current;
       if (!h) return;
 
+      // Frame-rate-independent smoothing factors (identical on 60Hz & 120Hz)
+      const camAlpha = smoothExpAlpha(5.6, dt);
+      const envAlpha = smoothExpAlpha(7.5, dt);
+      const matAlpha = smoothExpAlpha(9.5, dt);
+
       // Advance gait phase smoothly according to live cadence
       const strideHz = tel.cadenceSpm / 120;
-      phaseRad += dt * strideHz * Math.PI * 2;
+      phaseRad += simDt * strideHz * Math.PI * 2;
       const pose = computeGaitPose(phaseRad, st.intensityW, st.acwr);
 
       // Apply articulated biomechanical pose (verified Three.js right-handed axes)
@@ -1219,7 +1297,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
       );
 
       // Scroll treadmill belt slats backward at exact ground speed
-      beltTravel += dt * (pose.groundSpeedKmh / 3.6) * 0.42;
+      beltTravel += simDt * (pose.groundSpeedKmh / 3.6) * 0.42;
       for (let i = 0; i < h.beltSlats.length; i++) {
         const rawZ = -1.04 + (((i / h.beltSlats.length) * 2.08 - beltTravel) % 2.08 + 2.08) % 2.08;
         h.beltSlats[i].position.z = rawZ;
@@ -1234,7 +1312,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
       h.leftFootRipple.scale.setScalar(0.8 + leftStrike * 1.45);
       h.leftFootRippleMat.opacity = (1 - leftStrike) * 0.45 * (leftStrike > 0.05 ? 1 : 0);
       h.leftFootRippleMat.color.copy(
-        tel.jointWarningActive ? new THREE.Color(0xef4444) : tmpColor
+        tel.jointWarningActive ? dangerRedColor : tmpColor
       );
 
       h.rightFootRipple.scale.setScalar(0.8 + rightStrike * 1.45);
@@ -1251,31 +1329,31 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
         plinthTarget.setHex(isDark ? 0x141923 : 0xe4e6e0);
         bezelTarget.setHex(isDark ? 0x263143 : 0xc2c8c0);
       }
-      (h.scene.background as THREE.Color).lerp(bgTarget, 0.12);
-      h.fog.color.lerp(bgTarget, 0.12);
-      h.floorMat.color.lerp(bgTarget, 0.12);
-      h.plinthMat.color.lerp(plinthTarget, 0.12);
-      h.bezelMat.color.lerp(bezelTarget, 0.12);
+      (h.scene.background as THREE.Color).lerp(bgTarget, envAlpha);
+      h.fog.color.lerp(bgTarget, envAlpha);
+      h.floorMat.color.lerp(bgTarget, envAlpha);
+      h.plinthMat.color.lerp(plinthTarget, envAlpha);
+      h.bezelMat.color.lerp(bezelTarget, envAlpha);
 
       // Update zone halo ring, shoe midsole, wrist sensor, and heart chest beacon
-      h.zoneRingMat.color.lerp(tmpColor, 0.15);
-      h.zoneRingMat.emissive.lerp(tmpColor, 0.15);
+      h.zoneRingMat.color.lerp(tmpColor, matAlpha);
+      h.zoneRingMat.emissive.lerp(tmpColor, matAlpha);
       h.zoneRingMat.emissiveIntensity =
         1.15 + (pose.heartPulseScale - 1) * 3.8;
 
-      h.shoeAccentMat.color.lerp(tmpColor, 0.15);
-      h.shoeAccentMat.emissive.lerp(tmpColor, 0.15);
-      h.wristBandMat.color.lerp(tmpColor, 0.15);
-      h.wristBandMat.emissive.lerp(tmpColor, 0.15);
+      h.shoeAccentMat.color.lerp(tmpColor, matAlpha);
+      h.shoeAccentMat.emissive.lerp(tmpColor, matAlpha);
+      h.wristBandMat.color.lerp(tmpColor, matAlpha);
+      h.wristBandMat.emissive.lerp(tmpColor, matAlpha);
 
-      h.sternumBeaconMat.color.lerp(tmpColor, 0.18);
-      h.sternumBeaconMat.emissive.lerp(tmpColor, 0.18);
+      h.sternumBeaconMat.color.lerp(tmpColor, matAlpha);
+      h.sternumBeaconMat.emissive.lerp(tmpColor, matAlpha);
       h.sternumBeaconMat.emissiveIntensity =
         1.5 + (pose.heartPulseScale - 1) * 9.0;
 
       h.heartPointLight.color.lerp(
         isXray ? (isDeload ? emeraldColor : tmpColor) : tmpColor,
-        0.15
+        matAlpha
       );
       h.heartPointLight.intensity = isXray
         ? 2.2 + (pose.heartPulseScale - 1) * 7.5
@@ -1286,49 +1364,49 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
         if (isXray) {
           sm.transparent = true;
           sm.depthWrite = false;
-          sm.opacity = THREE.MathUtils.lerp(sm.opacity, 0.17, 0.16);
-          sm.color.lerp(new THREE.Color(isDark ? 0x38bdf8 : 0x475569), 0.14);
+          sm.opacity = THREE.MathUtils.lerp(sm.opacity, 0.17, matAlpha);
+          sm.color.lerp(isDark ? xrayShellDarkColor : xrayShellLightColor, matAlpha);
         } else {
-          sm.opacity = THREE.MathUtils.lerp(sm.opacity, 1.0, 0.16);
+          sm.opacity = THREE.MathUtils.lerp(sm.opacity, 1.0, matAlpha);
           if (sm.opacity > 0.96) {
             sm.transparent = false;
             sm.depthWrite = true;
             sm.opacity = 1.0;
           }
-          sm.color.lerp(new THREE.Color(isDark ? 0x2c3648 : 0x222a36), 0.14);
+          sm.color.lerp(isDark ? solidShellDarkColor : solidShellLightColor, matAlpha);
         }
       }
 
       for (const wm of h.xrayWireMats) {
-        wm.opacity = THREE.MathUtils.lerp(wm.opacity, isXray ? 0.22 : 0.0, 0.15);
-        wm.color.lerp(isDeload ? emeraldColor : cyanColor, 0.14);
+        wm.opacity = THREE.MathUtils.lerp(wm.opacity, isXray ? 0.22 : 0.0, matAlpha);
+        wm.color.lerp(isDeload ? emeraldColor : cyanColor, matAlpha);
       }
 
       // Internal heart, lungs & arterial vascular flow visibility & pulsation
       h.internalOrganGroup.visible = isXray;
       if (isXray) {
-        const heartCol = isDeload
-          ? new THREE.Color(0x10b981)
-          : new THREE.Color(
-              tel.karvonenZone === 'Z5' || tel.jointWarningActive
-                ? 0xef4444
-                : tel.karvonenZone === 'Z4'
-                  ? 0xf59e0b
-                  : 0xf43f5e
-            );
-        h.heartMat.color.lerp(heartCol, 0.16);
-        h.heartMat.emissive.lerp(heartCol, 0.16);
+        heartTargetColor.setHex(
+          isDeload
+            ? 0x10b981
+            : tel.karvonenZone === 'Z5' || tel.jointWarningActive
+              ? 0xef4444
+              : tel.karvonenZone === 'Z4'
+                ? 0xf59e0b
+                : 0xf43f5e
+        );
+        h.heartMat.color.lerp(heartTargetColor, matAlpha);
+        h.heartMat.emissive.lerp(heartTargetColor, matAlpha);
         h.heartMat.emissiveIntensity = 1.9 + (pose.heartPulseScale - 1) * 10;
 
         const lungCol = isDeload ? emeraldColor : cyanColor;
-        h.lungMat.color.lerp(lungCol, 0.15);
-        h.lungMat.emissive.lerp(lungCol, 0.15);
+        h.lungMat.color.lerp(lungCol, matAlpha);
+        h.lungMat.emissive.lerp(lungCol, matAlpha);
         h.lungMat.emissiveIntensity = 1.15 + (pose.lungExpansionScale - 1) * 7.5;
 
-        h.arterialTubeMat.color.lerp(isDeload ? emeraldColor : tmpColor, 0.15);
+        h.arterialTubeMat.color.lerp(isDeload ? emeraldColor : tmpColor, matAlpha);
         h.arterialBeadMat.color.lerp(
-          isDeload ? new THREE.Color(0xa7f3d0) : new THREE.Color(0xffffff),
-          0.15
+          isDeload ? beadDeloadColor : beadWhiteColor,
+          matAlpha
         );
 
         const flowSpeed = (tel.heartRateBpm / 60) * 0.36;
@@ -1345,11 +1423,11 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
         const sysTel = tel.bodySystems[sysId];
         const mat = h.muscleMats[sysId];
         const isSelected = st.selectedSystem === sysId;
-        const targetCol = new THREE.Color(
+        muscleTargetColor.set(
           isDeload && !sysTel.stressAlert ? '#10b981' : sysTel.hexColor
         );
-        mat.color.lerp(targetCol, 0.16);
-        mat.emissive.lerp(targetCol, 0.16);
+        mat.color.lerp(muscleTargetColor, matAlpha);
+        mat.emissive.lerp(muscleTargetColor, matAlpha);
 
         const baseEmissive = isXray
           ? 0.42 + sysTel.activation * 0.75
@@ -1378,8 +1456,9 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
         }
       }
 
-      // Smooth Camera Mode Interpolation + Subtle Studio Orbit Drift
+      // Smooth Frame-Rate-Independent Camera Mode Interpolation + Subtle Studio Orbit Drift
       const orb = orbitRef.current;
+      const driftAmp = reducedMotionRef.current ? 0 : 1;
       let goalYaw = 0.62;
       let goalPitch = 0.16;
       let goalDist = 3.75;
@@ -1387,13 +1466,13 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
       let goalTargetY = 1.04;
 
       if (st.cameraMode === 'studio_orbit') {
-        goalYaw = 0.62 + Math.sin(elapsedSec * 0.28) * 0.16 + orb.userYawOffset;
+        goalYaw = 0.62 + Math.sin(elapsedSec * 0.28) * 0.16 * driftAmp + orb.userYawOffset;
         goalPitch = 0.16 + orb.userPitchOffset;
         goalDist = 3.72;
         goalTargetX = container.clientWidth >= 560 ? 0.22 : 0.0;
         goalTargetY = 1.03;
       } else if (st.cameraMode === 'bio_xray') {
-        goalYaw = 0.36 + Math.sin(elapsedSec * 0.24) * 0.12 + orb.userYawOffset;
+        goalYaw = 0.36 + Math.sin(elapsedSec * 0.24) * 0.12 * driftAmp + orb.userYawOffset;
         goalPitch = 0.1 + orb.userPitchOffset;
         goalDist = 3.22;
         goalTargetX = container.clientWidth >= 560 ? 0.18 : 0.0;
@@ -1407,11 +1486,11 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
         goalTargetY = 1.0;
       }
 
-      orb.currentYaw = THREE.MathUtils.lerp(orb.currentYaw, goalYaw, 0.09);
-      orb.currentPitch = THREE.MathUtils.lerp(orb.currentPitch, goalPitch, 0.09);
-      orb.currentDist = THREE.MathUtils.lerp(orb.currentDist, goalDist, 0.09);
-      orb.currentTargetX = THREE.MathUtils.lerp(orb.currentTargetX, goalTargetX, 0.09);
-      orb.currentTargetY = THREE.MathUtils.lerp(orb.currentTargetY, goalTargetY, 0.09);
+      orb.currentYaw = THREE.MathUtils.lerp(orb.currentYaw, goalYaw, camAlpha);
+      orb.currentPitch = THREE.MathUtils.lerp(orb.currentPitch, goalPitch, camAlpha);
+      orb.currentDist = THREE.MathUtils.lerp(orb.currentDist, goalDist, camAlpha);
+      orb.currentTargetX = THREE.MathUtils.lerp(orb.currentTargetX, goalTargetX, camAlpha);
+      orb.currentTargetY = THREE.MathUtils.lerp(orb.currentTargetY, goalTargetY, camAlpha);
 
       const camX =
         orb.currentTargetX +
@@ -1427,17 +1506,72 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
       h.renderer.render(h.scene, h.camera);
     };
 
-    rafId = window.requestAnimationFrame(animate);
+    const startLoop = () => {
+      if (!lifecycle.shouldRun() || rafId !== 0) return;
+      lastTime = performance.now();
+      fpsTracker.reset(lastTime);
+      rafId = window.requestAnimationFrame(animate);
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (fpsTextRef.current && !lifecycle.shouldRun()) {
+        fpsTextRef.current.textContent = 'IDLE · 0% GPU';
+      }
+    };
+
+    const syncLoopState = () => {
+      if (lifecycle.shouldRun()) {
+        startLoop();
+      } else {
+        stopLoop();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      lifecycle.setTabVisible(!document.hidden);
+      syncLoopState();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    let intersectionObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          lifecycle.setInViewport(entry.isIntersecting);
+          syncLoopState();
+        },
+        { threshold: 0.05 }
+      );
+      intersectionObserver.observe(stageRootRef.current ?? container);
+    }
+
+    syncLoopState();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      lifecycle.markDisposed();
+      stopLoop();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      intersectionObserver?.disconnect();
+      motionMql?.removeEventListener?.('change', handleReducedMotionChange);
+      window.removeEventListener(STUDIO_EVENTS.toggleSim, handleStudioToggleSim);
+      window.removeEventListener(STUDIO_EVENTS.resetCamera, handleStudioResetCam);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
 
       scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
+        if (
+          obj instanceof THREE.Mesh ||
+          obj instanceof THREE.Line ||
+          obj instanceof THREE.Points
+        ) {
           obj.geometry?.dispose();
           if (Array.isArray(obj.material)) {
             obj.material.forEach((m) => m.dispose());
@@ -1481,12 +1615,13 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
 
   return (
     <div
+      ref={stageRootRef}
       data-testid="bio-3d-stage"
       className={`overflow-hidden rounded-2xl border bg-[var(--vg-surface)] shadow-xl transition-colors duration-300 ${statusTone.cardBorder}`}
     >
-      {/* Top Studio Header Bar: Live Mode Pill + 3 Camera Presets */}
+      {/* Top Studio Header Bar: Live Mode Pill + FPS Telemetry + 3 Camera Presets */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--vg-border)] bg-[var(--vg-surface)] px-3.5 py-2.5 sm:px-4">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span
             className="h-2 w-2 shrink-0 rounded-full"
             style={{
@@ -1509,6 +1644,38 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
               ? 'V4.0 3D KINEMATIC ATHLETE TWIN'
               : 'V4.0 BẢN SAO VĐV 3D SINH HỌC'}
           </span>
+
+          {/* Wave 9 Throttled 500ms Live FPS / Frame-Time Telemetry Pill (Zero 60Hz Re-renders) */}
+          <div
+            data-testid="stage-fps-pill"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface-alt)] px-2 py-0.5 font-mono-num text-[9.5px] font-semibold text-[var(--vg-muted)]"
+            title={lang === 'en' ? 'Space: Pause/Play · R: Reset Camera' : 'Space: Dừng/Chạy · R: Đặt lại Camera'}
+          >
+            <span
+              ref={fpsDotRef}
+              className="h-1.5 w-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: simPaused ? '#f59e0b' : '#a3e635' }}
+            />
+            <span ref={fpsTextRef}>60 FPS · 16.7ms</span>
+            <button
+              type="button"
+              data-testid="stage-toggle-sim"
+              onClick={() => setSimPaused((p) => !p)}
+              aria-label={simPaused ? 'Resume 3D runner' : 'Pause 3D runner'}
+              className="ml-0.5 rounded border border-[var(--vg-border)] bg-[var(--vg-surface)] px-1 text-[8.5px] font-bold uppercase text-[var(--vg-ink)] cursor-pointer transition-colors hover:border-[var(--vg-accent)]"
+            >
+              {simPaused ? (lang === 'en' ? 'Play' : 'Chạy') : (lang === 'en' ? 'Pause' : 'Dừng')}
+            </button>
+            <button
+              type="button"
+              data-testid="stage-reset-camera"
+              onClick={() => selectCameraMode('studio_orbit')}
+              aria-label={lang === 'en' ? 'Reset 3D camera (R)' : 'Đặt lại camera 3D (R)'}
+              className="rounded border border-[var(--vg-border)] bg-[var(--vg-surface)] px-1 text-[8.5px] font-bold uppercase text-[var(--vg-accent)] cursor-pointer transition-colors hover:border-[var(--vg-accent)]"
+            >
+              R
+            </button>
+          </div>
         </div>
 
         {/* Camera Mode Segmented Controls */}

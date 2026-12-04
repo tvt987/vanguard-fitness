@@ -71,6 +71,7 @@ export const SpacesSection: React.FC<SpacesSectionProps> = ({ lang }) => {
                     width={1200}
                     height={750}
                     loading="lazy"
+                    decoding="async"
                     className="aspect-[16/10] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                   />
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08090c]/90 via-[#08090c]/15 to-transparent" />

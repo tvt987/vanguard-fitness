@@ -470,6 +470,8 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
                     alt={`Techcombank VietQR for ${vietQr.transferContent}`}
                     width={180}
                     height={180}
+                    loading="lazy"
+                    decoding="async"
                     onError={() => setQrImgError(true)}
                     className="h-auto w-full max-w-[172px] rounded-md object-contain"
                   />

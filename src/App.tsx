@@ -3,6 +3,11 @@ import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
 import type { ClubLocationId } from './components/MembershipSection';
 import { Navbar } from './components/Navbar';
+import { StudioShortcutLegend } from './components/StudioShortcutLegend';
+import {
+  STUDIO_EVENTS,
+  shouldIgnoreKeyboardEvent,
+} from './engines/studioRuntime';
 import type {
   AddOnId,
   BillingCycle,
@@ -178,11 +183,74 @@ const SectionFallback: React.FC<{ id?: string; heightClass?: string }> = ({
 
 export const App: React.FC = () => {
   const [prefs, setPrefs] = useState<PersistedPreferences>(loadInitialPreferences);
+  const [shortcutLegendOpen, setShortcutLegendOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', prefs.dark);
     document.documentElement.lang = prefs.lang;
   }, [prefs.dark, prefs.lang]);
+
+  // Wave 9 VIP Pro Studio Global Keyboard Shortcuts
+  useEffect(() => {
+    const sectionHotkeys: Record<string, string> = {
+      '1': 'top',
+      '2': 'readiness-lab',
+      '3': 'metabolic-lab',
+      '4': 'periodization-lab',
+      '5': 'timetable',
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShortcutLegendOpen((open) => (open ? false : open));
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        shouldIgnoreKeyboardEvent(
+          target,
+          e.key,
+          e.ctrlKey || e.metaKey || e.altKey
+        )
+      ) {
+        return;
+      }
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutLegendOpen((open) => !open);
+        return;
+      }
+      const mappedSection = sectionHotkeys[e.key];
+      if (mappedSection) {
+        e.preventDefault();
+        if (mappedSection === 'top') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          document.getElementById(mappedSection)?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          });
+        }
+        return;
+      }
+      if (e.code === 'Space' || e.key === ' ') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(STUDIO_EVENTS.toggleSim));
+        return;
+      }
+      const lower = e.key.toLowerCase();
+      if (lower === 'r') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(STUDIO_EVENTS.resetCamera));
+        return;
+      }
+      if (lower === 'l') {
+        e.preventDefault();
+        setPrefs((p) => ({ ...p, lang: p.lang === 'en' ? 'vi' : 'en' }));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   useEffect(() => {
     try {
@@ -273,6 +341,7 @@ export const App: React.FC = () => {
         dark={prefs.dark}
         setDark={(dark) => setPrefs((p) => ({ ...p, dark }))}
         activeBookingCount={activeBookingCount}
+        onToggleShortcuts={() => setShortcutLegendOpen((prev) => !prev)}
       />
 
       <main>
@@ -380,6 +449,12 @@ export const App: React.FC = () => {
       </main>
 
       <Footer lang={prefs.lang} />
+
+      <StudioShortcutLegend
+        open={shortcutLegendOpen}
+        lang={prefs.lang}
+        onClose={() => setShortcutLegendOpen(false)}
+      />
 
       <Suspense fallback={null}>
         <PrintableBlueprintSheet

@@ -15,6 +15,7 @@
     --vg-signal: #dc2626;
     --vg-cryo: #0284c7;
     --vg-strain: #dc2626;
+    --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .dark {
@@ -34,6 +35,7 @@
 
   html {
     scroll-behavior: smooth;
+    overscroll-behavior: contain;
     background-color: var(--vg-bg);
     color: var(--vg-ink);
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -41,6 +43,7 @@
   }
 
   body {
+    overscroll-behavior: contain;
     background-color: var(--vg-bg);
     color: var(--vg-ink);
     overflow-x: clip;
@@ -127,5 +130,33 @@ input[type='range'].vg-slider::-moz-range-thumb {
 
   .print-only-sheet {
     display: block !important;
+  }
+
+  main > section {
+    content-visibility: visible !important;
+  }
+}
+
+/* Wave 9 GPU Compositing, Silky Easing & Below-the-Fold Paint Containment */
+main > section:not(:first-of-type) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 760px;
+}
+
+.vg-silk-transition {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
