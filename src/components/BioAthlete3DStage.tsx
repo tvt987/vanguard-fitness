@@ -482,7 +482,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
         <div ref={mountRef} className="h-full w-full" />
       )}
 
-      {/* Top-Left Telemetry Strip (Contrast >= 7:1, zero backdrop-blur WebGL stall!) */}
+      {/* Top-Left Telemetry Strip (Contrast >= 7:1, zero WebGL stall!) */}
       <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5">
         <div className="flex items-center gap-2 rounded-lg border border-slate-700/80 bg-[#0b1628]/92 px-2.5 py-1.5">
           <span

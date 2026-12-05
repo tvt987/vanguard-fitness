@@ -59,7 +59,7 @@ export const StudioShortcutLegend: React.FC<StudioShortcutLegendProps> = ({
       aria-modal="false"
       aria-label={lang === 'en' ? 'Vanguard Studio Keyboard Shortcuts' : 'Phím tắt Vanguard Studio'}
       data-testid="studio-shortcut-legend"
-      className="no-print fixed right-4 bottom-4 z-50 w-[min(92vw,370px)] rounded-2xl border border-[var(--vg-border)] bg-[var(--vg-surface)]/95 p-4 text-[var(--vg-ink)] shadow-2xl backdrop-blur-xl"
+      className="no-print fixed right-4 bottom-4 z-50 w-[min(92vw,370px)] rounded-2xl border border-[var(--vg-border)] bg-[var(--vg-surface)]/95 p-4 text-[var(--vg-ink)] shadow-2xl"
     >
       <div className="flex items-center justify-between gap-2 border-b border-[var(--vg-border)] pb-2.5">
         <div>
