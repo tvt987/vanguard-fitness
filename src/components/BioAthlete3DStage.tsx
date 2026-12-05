@@ -342,6 +342,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     };
 
     const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey || e.altKey)) return;
       e.preventDefault();
       orbitRef.current.userZoomOffset = Math.max(
         -1.35,
