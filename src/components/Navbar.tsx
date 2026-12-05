@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { Lang } from '../i18n/translations';
 import { COPY } from '../i18n/translations';
 import type { CurrencyCode } from '../engines/membership';
+import type { ApiConnectionMode } from '../engines/apiClient';
 import {
   CloseIcon,
   MenuIcon,
@@ -12,14 +13,15 @@ import {
 } from './Icons';
 
 interface NavbarProps {
-  lang: Lang;
-  setLang: (l: Lang) => void;
-  currency: CurrencyCode;
-  setCurrency: (c: CurrencyCode) => void;
-  dark: boolean;
-  setDark: (d: boolean) => void;
-  activeBookingCount: number;
-  onToggleShortcuts?: () => void;
+  readonly lang: Lang;
+  readonly setLang: (l: Lang) => void;
+  readonly currency: CurrencyCode;
+  readonly setCurrency: (c: CurrencyCode) => void;
+  readonly dark: boolean;
+  readonly setDark: (d: boolean) => void;
+  readonly activeBookingCount: number;
+  readonly apiMode: ApiConnectionMode;
+  readonly onToggleShortcuts?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -30,6 +32,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   dark,
   setDark,
   activeBookingCount,
+  apiMode,
   onToggleShortcuts,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -40,42 +43,44 @@ export const Navbar: React.FC<NavbarProps> = ({
     { href: '#metabolic-lab', label: t.metabolic },
     { href: '#periodization-lab', label: t.periodization },
     { href: '#timetable', label: t.timetable },
-    { href: '#specialists', label: t.trainers },
     { href: '#membership', label: t.membership },
   ];
 
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-[var(--vg-border)] bg-[var(--vg-bg)]/92 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+    <header className="no-print sticky top-0 z-40 h-[52px] border-b border-[var(--vg-border)] bg-[var(--vg-bg)]">
+      <div className="mx-auto flex h-full max-w-[1600px] items-center justify-between gap-2 px-3 sm:px-4">
         {/* Brand */}
         <a
           href="#top"
-          className="flex shrink-0 items-center gap-2.5 focus:outline-none"
-          aria-label="Vanguard Bio-Performance Club v4.0"
+          className="flex shrink-0 items-center gap-2 focus:outline-none"
+          aria-label="Vanguard Obsidian Biomechanics Lab v6.0"
         >
-          <VanguardMark className="h-8 w-8 text-[var(--vg-ink)]" />
+          <VanguardMark className="h-7 w-7 text-[var(--vg-ink)]" />
           <div className="flex flex-col leading-none">
             <div className="flex items-center gap-1.5">
-              <span className="font-display text-base font-bold tracking-[0.14em] text-[var(--vg-ink)]">
+              <span className="font-display text-sm font-bold tracking-[0.14em] text-[var(--vg-ink)]">
                 VANGUARD
               </span>
-              <span className="rounded border border-[var(--vg-border)] bg-[var(--vg-surface-alt)] px-1 py-0.5 font-mono-num text-[9px] font-bold tracking-[0.1em] text-[var(--vg-accent)]">
-                v4.0
+              <span className="rounded border border-[var(--vg-border)] bg-[var(--vg-surface-alt)] px-1 py-0.5 font-mono-num text-[9px] font-bold tracking-[0.08em] text-[var(--vg-accent)]">
+                v6.0
               </span>
             </div>
-            <span className="font-mono-num mt-0.5 text-[9px] tracking-[0.2em] text-[var(--vg-muted)]">
-              BIO-PERFORMANCE
+            <span className="font-mono-num mt-0.5 text-[8.5px] tracking-[0.18em] text-[var(--vg-muted)]">
+              BIOMECHANICS LAB
             </span>
           </div>
         </a>
 
-        {/* Desktop Nav */}
-        <nav className="hidden items-center gap-4 xl:gap-5 lg:flex" aria-label="Main navigation">
+        {/* Desktop Compact Nav */}
+        <nav
+          className="hidden items-center gap-3.5 xl:gap-5 lg:flex"
+          aria-label="Main navigation"
+        >
           {navItems.map((item) => (
             <a
               key={item.href}
               href={item.href}
-              className="whitespace-nowrap text-[11px] font-medium tracking-[0.08em] uppercase text-[var(--vg-muted)] transition-colors hover:text-[var(--vg-ink)]"
+              className="whitespace-nowrap text-[10.5px] font-semibold tracking-[0.06em] uppercase text-[var(--vg-muted)] transition-colors hover:text-[var(--vg-ink)]"
             >
               {item.label}
             </a>
@@ -83,17 +88,31 @@ export const Navbar: React.FC<NavbarProps> = ({
         </nav>
 
         {/* Utility Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1.5">
+          {/* Zero-Error LIVE API | DETERMINISTIC TWIN Status Pill */}
+          <span
+            data-testid="api-mode-badge"
+            className="hidden xl:inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2 py-1 font-mono-num text-[9.5px] font-semibold tracking-wider text-[var(--vg-muted)]"
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                apiMode === 'live' ? 'bg-emerald-400' : 'bg-sky-400'
+              }`}
+            />
+            <span>{apiMode === 'live' ? 'LIVE API' : 'DETERMINISTIC TWIN'}</span>
+          </span>
+
           {/* Lang Toggle */}
           <div
-            className="flex items-center rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] p-0.5 text-[11px] font-mono-num"
+            className="flex items-center rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] p-0.5 text-[10px] font-mono-num"
             role="group"
             aria-label="Language selector"
           >
             <button
               type="button"
+              data-testid="lang-en-btn"
               onClick={() => setLang('en')}
-              className={`rounded px-2 py-1 font-semibold transition-colors cursor-pointer ${
+              className={`rounded px-1.5 py-0.5 font-bold transition-colors cursor-pointer ${
                 lang === 'en'
                   ? 'bg-[#a3e635] text-[#08090c]'
                   : 'text-[var(--vg-muted)] hover:text-[var(--vg-ink)]'
@@ -103,8 +122,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
             <button
               type="button"
+              data-testid="lang-vi-btn"
               onClick={() => setLang('vi')}
-              className={`rounded px-2 py-1 font-semibold transition-colors cursor-pointer ${
+              className={`rounded px-1.5 py-0.5 font-bold transition-colors cursor-pointer ${
                 lang === 'vi'
                   ? 'bg-[#a3e635] text-[#08090c]'
                   : 'text-[var(--vg-muted)] hover:text-[var(--vg-ink)]'
@@ -118,7 +138,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={() => setCurrency(currency === 'VND' ? 'USD' : 'VND')}
-            className="hidden sm:inline-flex items-center rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2.5 py-1.5 font-mono-num text-[11px] font-semibold text-[var(--vg-ink)] transition-colors hover:border-[var(--vg-accent)] cursor-pointer"
+            className="hidden md:inline-flex items-center rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2 py-1 font-mono-num text-[10px] font-semibold text-[var(--vg-ink)] transition-colors hover:border-[var(--vg-accent)] cursor-pointer"
             aria-label="Toggle currency"
           >
             {currency === 'VND' ? 'VNĐ' : 'USD'}
@@ -130,38 +150,41 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               data-testid="shortcut-legend-trigger"
               onClick={onToggleShortcuts}
-              className="hidden sm:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] font-mono-num text-xs font-bold text-[var(--vg-accent)] transition-colors hover:border-[var(--vg-accent)] cursor-pointer"
+              className="hidden sm:inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] font-mono-num text-[11px] font-bold text-[var(--vg-accent)] transition-colors hover:border-[var(--vg-accent)] cursor-pointer"
               aria-label={lang === 'en' ? 'Studio keyboard shortcuts (?)' : 'Phím tắt Studio (?)'}
-              title={lang === 'en' ? 'Studio shortcuts (?)' : 'Phím tắt Studio (?)'}
             >
               ?
             </button>
           )}
 
-          {/* Swiss Performance Daylight / Obsidian Lab Mode Toggle */}
+          {/* Obsidian Lab / Swiss Daylight Theme Toggle */}
           <button
             type="button"
             data-testid="theme-mode-toggle"
             onClick={() => setDark(!dark)}
-            className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2 text-[var(--vg-ink)] transition-colors hover:border-[var(--vg-accent)] cursor-pointer"
+            className="inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2 text-[var(--vg-ink)] transition-colors hover:border-[var(--vg-accent)] cursor-pointer"
             aria-label={
               dark
-                ? 'Switch to Swiss Performance Daylight mode'
+                ? 'Switch to Clinical Daylight mode'
                 : 'Switch to Obsidian Lab mode'
             }
           >
-            {dark ? <SunIcon className="h-3.5 w-3.5 text-[#a3e635]" /> : <MoonIcon className="h-3.5 w-3.5" />}
-            <span className="hidden xl:inline font-mono-num text-[10px] font-semibold tracking-[0.08em] uppercase">
+            {dark ? (
+              <SunIcon className="h-3.5 w-3.5 text-[#a3e635]" />
+            ) : (
+              <MoonIcon className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden xl:inline font-mono-num text-[9.5px] font-semibold tracking-[0.06em] uppercase">
               {dark ? t.obsidian : t.daylight}
             </span>
           </button>
 
-          {/* Active Bookings pill (desktop) */}
+          {/* Active Bookings pill */}
           <a
             href="#timetable"
-            className="hidden shrink-0 whitespace-nowrap md:inline-flex items-center gap-1.5 rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2.5 py-1.5 font-mono-num text-[11px] font-semibold text-[var(--vg-ink)] transition-colors hover:border-[var(--vg-accent)]"
+            className="hidden shrink-0 whitespace-nowrap md:inline-flex items-center gap-1.5 rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2 py-1 font-mono-num text-[10px] font-semibold text-[var(--vg-ink)] transition-colors hover:border-[var(--vg-accent)]"
           >
-            <span className="h-2 w-2 rounded-full bg-[#a3e635]" />
+            <span className="h-1.5 w-1.5 rounded-full bg-[#a3e635]" />
             <span>{activeBookingCount}</span>
             <span className="text-[var(--vg-muted)]">{t.bookings}</span>
           </a>
@@ -169,7 +192,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Member Pass jump button */}
           <a
             href="#member-pass"
-            className="hidden shrink-0 whitespace-nowrap sm:inline-flex items-center gap-1.5 rounded-md bg-[#a3e635] px-3 py-1.5 text-xs font-bold tracking-wide text-[#08090c] transition-transform hover:brightness-105 active:scale-[0.98]"
+            className="hidden shrink-0 whitespace-nowrap sm:inline-flex items-center gap-1 rounded-md bg-[#a3e635] px-2.5 py-1 text-[11px] font-bold tracking-wide text-[#08090c] transition-transform hover:brightness-105"
           >
             <QrIcon className="h-3.5 w-3.5 shrink-0" />
             <span>{t.myPass}</span>
@@ -179,7 +202,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={() => setMobileOpen((o) => !o)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] text-[var(--vg-ink)] lg:hidden cursor-pointer"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--vg-border)] bg-[var(--vg-surface)] text-[var(--vg-ink)] lg:hidden cursor-pointer"
             aria-label="Toggle menu"
           >
             {mobileOpen ? <CloseIcon className="h-4 w-4" /> : <MenuIcon className="h-4 w-4" />}
@@ -189,30 +212,30 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="border-t border-[var(--vg-border)] bg-[var(--vg-surface)] px-4 py-4 lg:hidden">
-          <div className="flex flex-col gap-3">
+        <div className="border-t border-[var(--vg-border)] bg-[var(--vg-surface)] px-4 py-3 lg:hidden">
+          <div className="flex flex-col gap-2">
             {navItems.map((item) => (
               <a
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className="rounded-md px-2 py-1.5 text-sm font-semibold text-[var(--vg-ink)] hover:bg-[var(--vg-surface-alt)]"
+                className="rounded-md px-2 py-1.5 text-xs font-semibold text-[var(--vg-ink)] hover:bg-[var(--vg-surface-alt)]"
               >
                 {item.label}
               </a>
             ))}
-            <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--vg-border)] pt-3">
+            <div className="mt-1 flex items-center justify-between gap-2 border-t border-[var(--vg-border)] pt-2">
               <button
                 type="button"
                 onClick={() => setCurrency(currency === 'VND' ? 'USD' : 'VND')}
-                className="rounded-md border border-[var(--vg-border)] bg-[var(--vg-bg)] px-3 py-1.5 font-mono-num text-xs font-semibold text-[var(--vg-ink)]"
+                className="rounded-md border border-[var(--vg-border)] bg-[var(--vg-bg)] px-2.5 py-1 font-mono-num text-xs font-semibold text-[var(--vg-ink)]"
               >
-                {currency === 'VND' ? 'Currency: VNĐ' : 'Currency: USD'}
+                {currency === 'VND' ? 'VNĐ' : 'USD'}
               </button>
               <a
                 href="#member-pass"
                 onClick={() => setMobileOpen(false)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#a3e635] px-3 py-1.5 text-xs font-bold text-[#08090c]"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#a3e635] px-2.5 py-1 text-xs font-bold text-[#08090c]"
               >
                 <QrIcon className="h-3.5 w-3.5" />
                 <span>{t.myPass}</span>

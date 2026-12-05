@@ -1,9 +1,10 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { BioLabWorkbench } from './components/BioLabWorkbench';
 import { Footer } from './components/Footer';
-import { HeroSection } from './components/HeroSection';
 import type { ClubLocationId } from './components/MembershipSection';
 import { Navbar } from './components/Navbar';
 import { StudioShortcutLegend } from './components/StudioShortcutLegend';
+import { resolveApiMode } from './engines/apiClient';
 import {
   STUDIO_EVENTS,
   shouldIgnoreKeyboardEvent,
@@ -36,43 +37,38 @@ import {
 import type { Lang } from './i18n/translations';
 
 const PerformanceReadinessLab = lazy(() =>
-  import('./components/PerformanceReadinessLab')
+  import('./components/PerformanceReadinessLab'),
 );
 const MetabolicLabSection = lazy(() =>
   import('./components/MetabolicLabSection').then((m) => ({
     default: m.MetabolicLabSection,
-  }))
+  })),
 );
 const PeriodizationBuilderLab = lazy(() =>
-  import('./components/PeriodizationBuilderLab')
-);
-const SpacesSection = lazy(() =>
-  import('./components/SpacesSection').then((m) => ({
-    default: m.SpacesSection,
-  }))
+  import('./components/PeriodizationBuilderLab'),
 );
 const TimetableSection = lazy(() =>
   import('./components/TimetableSection').then((m) => ({
     default: m.TimetableSection,
-  }))
+  })),
 );
 const TrainersSection = lazy(() =>
   import('./components/TrainersSection').then((m) => ({
     default: m.TrainersSection,
-  }))
+  })),
 );
 const MembershipSection = lazy(() =>
   import('./components/MembershipSection').then((m) => ({
     default: m.MembershipSection,
-  }))
+  })),
 );
 const PrintableBlueprintSheet = lazy(() =>
   import('./components/PrintableBlueprintSheet').then((m) => ({
     default: m.PrintableBlueprintSheet,
-  }))
+  })),
 );
 
-const STORAGE_KEY = 'vanguard-fitness-state-v3';
+const STORAGE_KEY = 'vanguard-fitness-state-v6';
 
 interface PersistedPreferences {
   lang: Lang;
@@ -95,19 +91,19 @@ interface PersistedPreferences {
 const DEFAULT_PREFS: PersistedPreferences = {
   lang: 'en',
   currency: 'VND',
-  dark: false,
+  dark: true, // Default Archetype A2 Obsidian Olympic Biomechanics Lab
   readinessInput: DEFAULT_READINESS_INPUT,
   metabolicInput: {
     sex: 'male',
     age: 29,
-    weightKg: 78,
+    weightKg: 76,
     heightCm: 178,
-    bodyFatPct: 17,
-    activity: 'moderate',
+    bodyFatPct: 14,
+    activity: 'athlete',
     goal: 'lean_recomp',
   },
   periodizationInput: {
-    goal: 'hypertrophy_volume',
+    goal: 'hyrox_hybrid',
     daysPerWeek: 4,
     experience: 'intermediate',
     oneRepMax: {
@@ -184,13 +180,13 @@ const SectionFallback: React.FC<{ id?: string; heightClass?: string }> = ({
 export const App: React.FC = () => {
   const [prefs, setPrefs] = useState<PersistedPreferences>(loadInitialPreferences);
   const [shortcutLegendOpen, setShortcutLegendOpen] = useState(false);
+  const apiMode = useMemo(() => resolveApiMode(), []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', prefs.dark);
     document.documentElement.lang = prefs.lang;
   }, [prefs.dark, prefs.lang]);
 
-  // Wave 9 VIP Pro Studio Global Keyboard Shortcuts
   useEffect(() => {
     const sectionHotkeys: Record<string, string> = {
       '1': 'top',
@@ -209,7 +205,7 @@ export const App: React.FC = () => {
         shouldIgnoreKeyboardEvent(
           target,
           e.key,
-          e.ctrlKey || e.metaKey || e.altKey
+          e.ctrlKey || e.metaKey || e.altKey,
         )
       ) {
         return;
@@ -262,12 +258,12 @@ export const App: React.FC = () => {
 
   const readinessResult = useMemo(
     () => computeReadinessZones(prefs.readinessInput),
-    [prefs.readinessInput]
+    [prefs.readinessInput],
   );
 
   const metabolicResult = useMemo(
     () => computeMetabolicProfile(prefs.metabolicInput),
-    [prefs.metabolicInput]
+    [prefs.metabolicInput],
   );
 
   const quote = useMemo(
@@ -275,21 +271,21 @@ export const App: React.FC = () => {
       calculateMembershipQuote(
         prefs.tierId,
         prefs.billingCycle,
-        prefs.selectedAddOns
+        prefs.selectedAddOns,
       ),
-    [prefs.tierId, prefs.billingCycle, prefs.selectedAddOns]
+    [prefs.tierId, prefs.billingCycle, prefs.selectedAddOns],
   );
 
   const vietQr = useMemo(
     () => buildVietQrCheckout(quote, prefs.memberName),
-    [quote, prefs.memberName]
+    [quote, prefs.memberName],
   );
 
   const assignedCoach = useMemo(
     () =>
       VANGUARD_TRAINERS.find((c) => c.id === prefs.selectedCoachId) ??
       VANGUARD_TRAINERS[0],
-    [prefs.selectedCoachId]
+    [prefs.selectedCoachId],
   );
 
   const activeBookingCount = Object.keys(prefs.timetableState.bookings).length;
@@ -341,18 +337,19 @@ export const App: React.FC = () => {
         dark={prefs.dark}
         setDark={(dark) => setPrefs((p) => ({ ...p, dark }))}
         activeBookingCount={activeBookingCount}
+        apiMode={apiMode}
         onToggleShortcuts={() => setShortcutLegendOpen((prev) => !prev)}
       />
 
       <main>
-        <HeroSection
+        <BioLabWorkbench
           lang={prefs.lang}
           dark={prefs.dark}
-          readinessScore={readinessResult.compositeReadinessScore}
-          readinessTier={readinessResult.readinessTier}
-          vo2Max={readinessResult.vo2MaxMlKgMin}
-          hrvMs={readinessResult.hrvTodayMs}
-          targetCalories={metabolicResult.targetCalories}
+          massKg={prefs.metabolicInput.weightKg}
+          readinessResult={readinessResult}
+          periodizationInput={prefs.periodizationInput}
+          apiMode={apiMode}
+          onPrintBlueprint={handlePrintBlueprint}
         />
 
         <Suspense fallback={<SectionFallback id="readiness-lab" heightClass="min-h-[420px]" />}>
@@ -386,10 +383,6 @@ export const App: React.FC = () => {
               setPrefs((p) => ({ ...p, periodizationInput }))
             }
           />
-        </Suspense>
-
-        <Suspense fallback={<SectionFallback id="sanctuaries" />}>
-          <SpacesSection lang={prefs.lang} />
         </Suspense>
 
         <Suspense fallback={<SectionFallback id="timetable" />}>

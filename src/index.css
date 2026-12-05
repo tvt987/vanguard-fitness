@@ -19,12 +19,12 @@
   }
 
   .dark {
-    --vg-bg: #08090c;
-    --vg-surface: #101319;
-    --vg-surface-alt: #151922;
-    --vg-border: #202735;
-    --vg-ink: #e2e8f0;
-    --vg-muted: #8b98ab;
+    --vg-bg: #070b12;
+    --vg-surface: #0d1320;
+    --vg-surface-alt: #131c2e;
+    --vg-border: #223047;
+    --vg-ink: #eef2f7;
+    --vg-muted: #93a4bc;
     --vg-accent: #a3e635;
     --vg-accent-bright: #a3e635;
     --vg-accent-ink: #08090c;

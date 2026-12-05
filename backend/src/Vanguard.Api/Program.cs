@@ -27,6 +27,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddSingleton<IClassBookingEngine, AtomicClassBookingService>();
 builder.Services.AddSingleton<IMetabolicAnalyzerService, MetabolicAnalyzerService>();
 builder.Services.AddSingleton<IReadinessZonesService, ReadinessZonesService>();
+builder.Services.AddSingleton<ISportsScienceService, SportsScienceService>();
 
 var app = builder.Build();
 
@@ -40,7 +41,7 @@ app.MapGet("/health", (IClassBookingEngine engine) =>
     {
         status = "healthy",
         service = "vanguard-api",
-        version = "3.0.0",
+        version = "6.0.0",
         runtime = Environment.Version.ToString(),
         activeClasses = classes.Count,
         timestampUtc = DateTimeOffset.UtcNow,
@@ -98,6 +99,22 @@ v1.MapPost("/metabolic/readiness-zones", (
     {
         return Results.Problem(
             title: "Invalid readiness & heart-rate zones request",
+            detail: error ?? "Validation failed.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    return Results.Ok(result);
+});
+
+v1.MapPost("/biomechanics/evaluate", (
+    [FromBody] BiomechanicsEvaluateRequest request,
+    ISportsScienceService sportsScience) =>
+{
+    var (result, error) = sportsScience.Evaluate(request);
+    if (error is not null || result is null)
+    {
+        return Results.Problem(
+            title: "Invalid biomechanics evaluation request",
             detail: error ?? "Validation failed.",
             statusCode: StatusCodes.Status400BadRequest);
     }

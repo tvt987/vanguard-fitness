@@ -90,15 +90,19 @@ describe('Wave 9 VIP Pro Ultra — Vanguard Studio Runtime & 60/120Hz Smoothness
     const stageEntry = Object.entries(SOURCE_MODULES).find(([file]) =>
       file.endsWith('BioAthlete3DStage.tsx')
     );
+    const runtimeEntry = Object.entries(SOURCE_MODULES).find(([file]) =>
+      file.endsWith('studioStageRuntime.ts')
+    );
     const stageSrc = stageEntry?.[1] ?? '';
-    expect(stageSrc).toContain('visibilitychange');
-    expect(stageSrc).toContain('document.hidden');
-    expect(stageSrc).toContain('IntersectionObserver');
-    expect(stageSrc).toContain('threshold: 0.05');
+    const combinedSrc = `${stageSrc}\n${runtimeEntry?.[1] ?? ''}`;
+    expect(combinedSrc).toContain('visibilitychange');
+    expect(combinedSrc).toContain('document.hidden');
+    expect(combinedSrc).toContain('IntersectionObserver');
+    expect(combinedSrc).toContain('threshold: 0.05');
     expect(stageSrc).toContain('prefers-reduced-motion: reduce');
     expect(stageSrc).toContain('createFpsTelemetryTracker(500)');
     expect(stageSrc).toContain('stage-fps-pill');
-    expect(stageSrc).toContain('Math.min(window.devicePixelRatio || 1, 2)');
+    expect(combinedSrc).toContain('maxDpr: 2');
   });
 
   it('enforces Wave 9 CSS smoothness rules & zero unsafe-eval CSP', async () => {

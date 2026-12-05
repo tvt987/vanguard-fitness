@@ -1,0 +1,176 @@
+{
+  "schemaVersion": "1.0.0",
+  "system": "vanguard-fitness",
+  "tolerance": 0.001,
+  "karvonenHrr": [
+    {
+      "id": "karv-aerobic-base",
+      "restingHr": 52,
+      "maxHr": 188,
+      "intensity": 0.65,
+      "expectedTargetHr": 140.4
+    },
+    {
+      "id": "karv-lt2-threshold",
+      "restingHr": 46,
+      "maxHr": 188,
+      "intensity": 0.85,
+      "expectedTargetHr": 166.7
+    },
+    {
+      "id": "karv-recovery-floor",
+      "restingHr": 60,
+      "maxHr": 180,
+      "intensity": 0.50,
+      "expectedTargetHr": 120.0
+    },
+    {
+      "id": "karv-vo2max-ceiling",
+      "restingHr": 60,
+      "maxHr": 180,
+      "intensity": 1.00,
+      "expectedTargetHr": 180.0
+    }
+  ],
+  "lactateThresholds": [
+    {
+      "id": "lactate-executive-wellness",
+      "tier": "executive_wellness",
+      "expectedLt1PctHrr": 66,
+      "expectedLt2PctHrr": 81,
+      "expectedLt1Mmol": 2.0,
+      "expectedLt2Mmol": 4.0,
+      "samplePct50": 1.26,
+      "samplePct95": 9.05
+    },
+    {
+      "id": "lactate-hybrid-competitor",
+      "tier": "hybrid_competitor",
+      "expectedLt1PctHrr": 70,
+      "expectedLt2PctHrr": 85,
+      "expectedLt1Mmol": 2.0,
+      "expectedLt2Mmol": 4.0,
+      "samplePct50": 1.15,
+      "samplePct95": 7.02
+    },
+    {
+      "id": "lactate-marathon-elite",
+      "tier": "marathon_elite",
+      "expectedLt1PctHrr": 74,
+      "expectedLt2PctHrr": 89,
+      "expectedLt1Mmol": 2.0,
+      "expectedLt2Mmol": 4.0,
+      "samplePct50": 1.05,
+      "samplePct95": 5.54
+    }
+  ],
+  "ewmaAcwr": [
+    {
+      "id": "ewma-steady-optimal",
+      "dailyLoadsAu": [420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420],
+      "expectedAcute7d": 420.0,
+      "expectedChronic28d": 420.0,
+      "expectedAcwr": 1.0,
+      "expectedStatus": "OPTIMAL",
+      "expectedOvertrainingAlert": false
+    },
+    {
+      "id": "ewma-caution-build",
+      "dailyLoadsAu": [350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 350, 760, 760, 760, 760, 760, 760, 760],
+      "expectedAcute7d": 705.27,
+      "expectedChronic28d": 511.38,
+      "expectedAcwr": 1.3792,
+      "expectedStatus": "CAUTION",
+      "expectedOvertrainingAlert": false
+    },
+    {
+      "id": "ewma-overtraining-7d-spike",
+      "dailyLoadsAu": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 950, 950, 950, 950, 950, 950, 950],
+      "expectedAcute7d": 863.24,
+      "expectedChronic28d": 555.84,
+      "expectedAcwr": 1.553,
+      "expectedStatus": "OVERTRAINING",
+      "expectedOvertrainingAlert": true
+    },
+    {
+      "id": "ewma-overtraining-5d-surge",
+      "dailyLoadsAu": [320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 980, 980, 980, 980, 980],
+      "expectedAcute7d": 823.38,
+      "expectedChronic28d": 518.29,
+      "expectedAcwr": 1.5887,
+      "expectedStatus": "OVERTRAINING",
+      "expectedOvertrainingAlert": true
+    },
+    {
+      "id": "ewma-deload-undertrained",
+      "dailyLoadsAu": [480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 480, 210, 210, 210, 210, 210, 210, 210],
+      "expectedAcute7d": 246.04,
+      "expectedChronic28d": 373.73,
+      "expectedAcwr": 0.6583,
+      "expectedStatus": "UNDERTRAINED",
+      "expectedOvertrainingAlert": false
+    }
+  ],
+  "acsmVo2AndGrf": [
+    {
+      "id": "acsm-easy-flat",
+      "speedKmh": 9.0,
+      "gradeFraction": 0.0,
+      "powerW": 100,
+      "acwr": 1.0,
+      "modality": "sprint",
+      "expectedVo2MlKgMin": 33.5,
+      "expectedPeakGrfBw": 2.106
+    },
+    {
+      "id": "acsm-tempo-flat",
+      "speedKmh": 12.0,
+      "gradeFraction": 0.0,
+      "powerW": 240,
+      "acwr": 1.0,
+      "modality": "sprint",
+      "expectedVo2MlKgMin": 43.5,
+      "expectedPeakGrfBw": 2.452
+    },
+    {
+      "id": "acsm-tempo-2pct-incline",
+      "speedKmh": 12.0,
+      "gradeFraction": 0.02,
+      "powerW": 240,
+      "acwr": 1.0,
+      "modality": "sprint",
+      "expectedVo2MlKgMin": 47.1,
+      "expectedPeakGrfBw": 2.452
+    },
+    {
+      "id": "acsm-threshold-sprint",
+      "speedKmh": 18.0,
+      "gradeFraction": 0.01,
+      "powerW": 360,
+      "acwr": 1.0,
+      "modality": "sprint",
+      "expectedVo2MlKgMin": 66.2,
+      "expectedPeakGrfBw": 2.968
+    },
+    {
+      "id": "acsm-redline-fatigued",
+      "speedKmh": 21.0,
+      "gradeFraction": 0.0,
+      "powerW": 400,
+      "acwr": 1.65,
+      "modality": "sprint",
+      "expectedVo2MlKgMin": 73.5,
+      "expectedPeakGrfBw": 3.387
+    },
+    {
+      "id": "grf-cmj-jump",
+      "speedKmh": 14.5,
+      "gradeFraction": 0.0,
+      "powerW": 240,
+      "acwr": 1.0,
+      "modality": "cmj_jump",
+      "expectedVo2MlKgMin": 51.83,
+      "expectedPeakGrfBw": 3.239
+    }
+  ]
+}
