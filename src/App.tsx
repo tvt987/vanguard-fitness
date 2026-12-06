@@ -67,6 +67,7 @@ const PrintableBlueprintSheet = lazy(() =>
     default: m.PrintableBlueprintSheet,
   })),
 );
+const ProjectDocsDrawer = lazy(() => import('./components/ProjectDocsDrawer'));
 
 const STORAGE_KEY = 'vanguard-fitness-state-v6';
 
@@ -339,6 +340,11 @@ export const App: React.FC = () => {
         activeBookingCount={activeBookingCount}
         apiMode={apiMode}
         onToggleShortcuts={() => setShortcutLegendOpen((prev) => !prev)}
+        docsSlot={
+          <Suspense fallback={null}>
+            <ProjectDocsDrawer lang={prefs.lang} />
+          </Suspense>
+        }
       />
 
       <main>

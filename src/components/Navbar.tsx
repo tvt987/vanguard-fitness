@@ -22,6 +22,7 @@ interface NavbarProps {
   readonly activeBookingCount: number;
   readonly apiMode: ApiConnectionMode;
   readonly onToggleShortcuts?: () => void;
+  readonly docsSlot?: React.ReactNode;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -34,6 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeBookingCount,
   apiMode,
   onToggleShortcuts,
+  docsSlot,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const t = COPY[lang].nav;
@@ -188,6 +190,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span>{activeBookingCount}</span>
             <span className="text-[var(--vg-muted)]">{t.bookings}</span>
           </a>
+
+          {/* Project Documentation Dossier Launcher */}
+          {docsSlot}
 
           {/* Member Pass jump button */}
           <a
