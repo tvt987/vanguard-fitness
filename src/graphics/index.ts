@@ -105,6 +105,11 @@ export {
 } from './bioLabShaders';
 
 export {
+  buildLivingPerformanceActors,
+  type LivingPerformanceActorsHandles,
+} from './livingPerformanceActors';
+
+export {
   projectWorldToViewport,
   MeasurementRulerTool,
   evaluateRayAabbSightline,

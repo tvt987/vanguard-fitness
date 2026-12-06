@@ -1,9 +1,18 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BODY_SYSTEM_ORDER,
   computeBioTelemetry,
   type BodySystemId,
 } from '../engines/bioAthlete3dEngine';
+import {
+  createCoachDirectorState,
+  getCoachPhaseSpec,
+  selectCoachPhase,
+  stepCoachDirector,
+  toggleCoachAutoCycle,
+  type CoachDirectorState,
+  type CoachPhaseId,
+} from '../engines/coachActivityDirector';
 import {
   LAB_MAX_POWER_W,
   LAB_MIN_POWER_W,
@@ -64,6 +73,10 @@ export const BioLabWorkbench: React.FC<BioLabWorkbenchProps> = ({
   const [phaseOverride, setPhaseOverride] = useState<number | null>(null);
   const [leftOpen, setLeftOpen] = useState<boolean>(true);
   const [rightOpen, setRightOpen] = useState<boolean>(true);
+  const [directorState, setDirectorState] = useState<CoachDirectorState>(() =>
+    createCoachDirectorState('warmup_scan', true),
+  );
+  const prevPhaseRef = useRef<CoachPhaseId>(directorState.phaseId);
 
   useEffect(() => {
     const onToggleSim = () => {
@@ -73,6 +86,43 @@ export const BioLabWorkbench: React.FC<BioLabWorkbenchProps> = ({
     window.addEventListener(STUDIO_EVENTS.toggleSim, onToggleSim);
     return () => window.removeEventListener(STUDIO_EVENTS.toggleSim, onToggleSim);
   }, []);
+
+  // Low-frequency (4Hz) choreography timer driving auto-cycle with zero 60Hz React renders
+  useEffect(() => {
+    if (!directorState.autoCycle || simPaused) return;
+    const id = window.setInterval(() => {
+      setDirectorState((prev) => stepCoachDirector(prev, 0.25));
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [directorState.autoCycle, simPaused]);
+
+  // Harmonize athlete intensity & modality whenever the active Living World phase transitions
+  useEffect(() => {
+    if (prevPhaseRef.current === directorState.phaseId) return;
+    prevPhaseRef.current = directorState.phaseId;
+    const spec = getCoachPhaseSpec(directorState.phaseId);
+    setCompareFatigue(false);
+    setPowerW(spec.recommendedPowerW);
+    setAcwr(spec.recommendedAcwr);
+    setModality(spec.recommendedModality);
+    setSelectedSystem(spec.recommendedSystem);
+  }, [directorState.phaseId]);
+
+  const handleSelectCoachPhase = (phaseId: CoachPhaseId) => {
+    setSimPaused(false);
+    setPhaseOverride(null);
+    setDirectorState((prev) => selectCoachPhase(prev, phaseId, false));
+    const spec = getCoachPhaseSpec(phaseId);
+    setCompareFatigue(false);
+    setPowerW(spec.recommendedPowerW);
+    setAcwr(spec.recommendedAcwr);
+    setModality(spec.recommendedModality);
+    setSelectedSystem(spec.recommendedSystem);
+  };
+
+  const handleToggleAutoCycle = () => {
+    setDirectorState((prev) => toggleCoachAutoCycle(prev));
+  };
 
   const effectiveAcwr = compareFatigue ? 1.65 : acwr;
   const effectivePower = compareFatigue ? Math.max(powerW, 360) : powerW;
@@ -293,6 +343,9 @@ export const BioLabWorkbench: React.FC<BioLabWorkbenchProps> = ({
               simPaused={simPaused}
               telemetry={telemetry}
               acsmVo2MlKgMin={acsmVo2}
+              directorState={directorState}
+              onSelectPhase={handleSelectCoachPhase}
+              onToggleAutoCycle={handleToggleAutoCycle}
               onSelectSystem={(id) => {
                 setSelectedSystem(id);
                 setDrawerTab('anatomy');

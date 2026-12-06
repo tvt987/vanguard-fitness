@@ -27,6 +27,14 @@ import {
   createFpsTelemetryTracker,
   resolveMotionScale,
 } from '../engines/studioRuntime';
+import {
+  COACH_PHASE_ORDER,
+  COACH_PHASE_SPECS,
+  evaluateCoachChoreography,
+  getCoachPhaseSpec,
+  type CoachDirectorState,
+  type CoachPhaseId,
+} from '../engines/coachActivityDirector';
 import type { Lang } from '../i18n/translations';
 
 export interface BioAthlete3DStageProps {
@@ -41,6 +49,9 @@ export interface BioAthlete3DStageProps {
   readonly simPaused: boolean;
   readonly telemetry: BioTelemetrySnapshot;
   readonly acsmVo2MlKgMin: number;
+  readonly directorState: CoachDirectorState;
+  readonly onSelectPhase: (phaseId: CoachPhaseId) => void;
+  readonly onToggleAutoCycle: () => void;
   readonly onSelectSystem: (id: BodySystemId) => void;
   readonly onPoseSample?: (pose: MovementPose3D) => void;
 }
@@ -56,11 +67,11 @@ interface CameraPreset {
 
 const CAMERA_PRESETS: Readonly<Record<ExtendedCameraMode, CameraPreset>> = {
   studio_orbit: {
-    yaw: -0.34,
+    yaw: -0.24,
     pitch: 0.16,
-    dist: 4.95,
-    targetX: 0.42,
-    targetY: 1.24,
+    dist: 5.18,
+    targetX: 0.16,
+    targetY: 1.18,
     targetZ: -0.14,
   },
   bio_xray: {
@@ -101,6 +112,9 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
   simPaused,
   telemetry,
   acsmVo2MlKgMin,
+  directorState,
+  onSelectPhase,
+  onToggleAutoCycle,
   onSelectSystem,
   onPoseSample,
 }) => {
@@ -124,6 +138,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     phaseOverride,
     simPaused,
     telemetry,
+    directorState,
     onSelectSystem,
     onPoseSample,
   });
@@ -138,6 +153,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     phaseOverride,
     simPaused,
     telemetry,
+    directorState,
     onSelectSystem,
     onPoseSample,
   };
@@ -408,6 +424,12 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
       );
       camera.lookAt(o.tx, o.ty, o.tz);
 
+      const choreography = evaluateCoachChoreography(
+        p.directorState,
+        elapsedSec,
+        p.telemetry.intensityNorm,
+      );
+
       syncedHandles.updateFrame({
         dt,
         elapsedSec,
@@ -418,6 +440,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
         modality: p.modality,
         dark: p.dark,
         scratch,
+        choreography,
       });
 
       const frameWorkMs = Math.max(0.8, performance.now() - frameWorkStart);
@@ -460,6 +483,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
   }, []);
 
   const activeSys = telemetry.bodySystems[hoveredSystem ?? selectedSystem];
+  const activePhaseSpec = getCoachPhaseSpec(directorState.phaseId);
   const verdictStyle =
     telemetry.acwrVerdict === 'INJURY DANGER'
       ? 'border-rose-500/60 bg-rose-950/85 text-rose-200'
@@ -533,7 +557,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
       </div>
 
       {/* Bottom-Left Compact Picked/Hovered Muscle Callout (Zero Label Soup) */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[270px] rounded-lg border border-slate-700/80 bg-[#0b1628]/92 px-3 py-2">
+      <div className="pointer-events-none absolute bottom-[58px] left-3 z-10 hidden sm:block max-w-[270px] rounded-lg border border-slate-700/80 bg-[#0b1628]/92 px-3 py-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <span
@@ -559,10 +583,97 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
       </div>
 
       {/* Bottom-Right Spatial Hint */}
-      <div className="pointer-events-none absolute bottom-3 right-3 z-10 hidden sm:block rounded-md border border-slate-700/70 bg-[#0b1628]/88 px-2.5 py-1 font-mono-num text-[10px] text-slate-300">
+      <div className="pointer-events-none absolute bottom-[58px] right-3 z-10 hidden xl:block rounded-md border border-slate-700/70 bg-[#0b1628]/88 px-2.5 py-1 font-mono-num text-[10px] text-slate-300">
         {lang === 'en'
           ? 'Orbit · Zoom · Click 3D muscle · 4.8°C Cryo Basin'
           : 'Xoay · Phóng · Chạm cơ 3D · Bể Lạnh 4.8°C'}
+      </div>
+
+      {/* Wave 18 Performance Lab Living Session Bar (4 Choreography Phases + Auto-Cycle) */}
+      <div
+        data-testid="living-session-bar"
+        className="absolute bottom-2.5 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-slate-700/85 bg-[#0b1628]/94 px-2 py-1.5"
+      >
+        <div className="hidden lg:flex items-center gap-2 min-w-0 pl-1">
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 shrink-0 rounded-full"
+            style={{ backgroundColor: activePhaseSpec.accentHex }}
+          />
+          <span className="shrink-0 font-mono-num text-[10px] font-bold uppercase tracking-wider text-slate-100">
+            {lang === 'en' ? 'COACH LAB' : 'HLV 3D'}
+          </span>
+          <span className="truncate max-w-[148px] font-mono-num text-[10px] text-slate-300">
+            {lang === 'en' ? activePhaseSpec.cueEn : activePhaseSpec.cueVi}
+          </span>
+        </div>
+
+        <div
+          className="grid flex-1 grid-cols-2 gap-1 sm:flex sm:flex-none sm:items-center"
+          role="group"
+          aria-label={
+            lang === 'en'
+              ? 'Performance Lab Living Session Phases'
+              : 'Chu trình Huấn Luyện Sinh Cơ Học 3D'
+          }
+        >
+          {COACH_PHASE_ORDER.map((phaseId) => {
+            const spec = COACH_PHASE_SPECS[phaseId];
+            const active = directorState.phaseId === phaseId;
+            return (
+              <button
+                key={phaseId}
+                type="button"
+                data-testid={`living-phase-${phaseId}`}
+                aria-pressed={active}
+                onClick={() => onSelectPhase(phaseId)}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1 font-mono-num text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'border-lime-400/90 bg-slate-800/95 text-slate-50 shadow-[0_0_0_1px_rgba(163,230,53,0.35)]'
+                    : 'border-slate-700/70 bg-slate-900/75 text-slate-300 hover:border-slate-500 hover:text-slate-100'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: spec.accentHex }}
+                />
+                <span className="truncate">
+                  {lang === 'en' ? spec.labelEn : spec.labelVi}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          data-testid="living-autocycle-toggle"
+          aria-pressed={directorState.autoCycle}
+          onClick={onToggleAutoCycle}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 font-mono-num text-[10px] font-bold transition-colors cursor-pointer ${
+            directorState.autoCycle
+              ? 'border-emerald-400/80 bg-emerald-500/20 text-emerald-200'
+              : 'border-slate-700/80 bg-slate-900/75 text-slate-400 hover:border-slate-500 hover:text-slate-200'
+          }`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-3 w-3 shrink-0"
+            aria-hidden="true"
+          >
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+          <span>{lang === 'en' ? 'Auto' : 'Tự Động'}</span>
+        </button>
       </div>
     </div>
   );

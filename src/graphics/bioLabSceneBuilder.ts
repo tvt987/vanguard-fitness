@@ -15,6 +15,15 @@ import {
   createForcePlatePressureMaterial,
   createSubsurfaceDermalMaterial,
 } from './bioLabShaders';
+import {
+  buildLivingPerformanceActors,
+  type LivingPerformanceActorsHandles,
+} from './livingPerformanceActors';
+import {
+  createCoachDirectorState,
+  evaluateCoachChoreography,
+  type CoachChoreographyFrame,
+} from '../engines/coachActivityDirector';
 import type {
   BioTelemetrySnapshot,
   BodySystemId,
@@ -41,6 +50,7 @@ export interface BioLabSceneHandles {
   readonly zoneRingMat: THREE.MeshStandardMaterial;
   readonly pickables: THREE.Object3D[];
   readonly systemAnchors: Record<BodySystemId, THREE.Object3D>;
+  readonly livingActors: LivingPerformanceActorsHandles;
   readonly updateTheme: (dark: boolean) => void;
   readonly updateFrame: (params: {
     readonly dt: number;
@@ -52,6 +62,7 @@ export interface BioLabSceneHandles {
     readonly modality: MovementModalityId;
     readonly dark: boolean;
     readonly scratch: StageScratchPool;
+    readonly choreography?: CoachChoreographyFrame;
   }) => void;
 }
 
@@ -1713,6 +1724,14 @@ export function buildObsidianBioLabScene(
     calves_achilles: anchorCalves,
   };
 
+  // ---------------------------------------------------------------------------
+  // 9. Wave 18 Living World Actors (Biomechanics Coach, Telemetry Stand,
+  //    MoCap Joint Arcs, Force-Plate Rings, Pacing Chevrons, VO2 Halo & Drone)
+  // ---------------------------------------------------------------------------
+  const livingActors = buildLivingPerformanceActors(registry);
+  scene.add(livingActors.rootGroup);
+  const fallbackDirectorState = createCoachDirectorState('warmup_scan', true);
+
   const tmpMatrix = new THREE.Matrix4();
   const tmpQuat = new THREE.Quaternion();
   const tmpScale = new THREE.Vector3(1, 1, 1);
@@ -1746,6 +1765,7 @@ export function buildObsidianBioLabScene(
     modality,
     dark,
     scratch,
+    choreography,
   }) => {
     const isXray = cameraMode === 'bio_xray';
     const zoneCol = scratch.colorA.set(telemetry.zoneColorHex);
@@ -1922,6 +1942,18 @@ export function buildObsidianBioLabScene(
     );
 
     causticWaterMat.uniforms.uTime.value = elapsedSec;
+
+    const activeChoreography =
+      choreography ??
+      evaluateCoachChoreography(fallbackDirectorState, elapsedSec, telemetry.intensityNorm);
+    livingActors.updateFrame({
+      dt,
+      elapsedSec,
+      choreography: activeChoreography,
+      athleteIntensityNorm: telemetry.intensityNorm,
+      peakGrfBw: pose.jointTorques.peakGrfBw,
+      dark,
+    });
   };
 
   return {
@@ -1939,6 +1971,7 @@ export function buildObsidianBioLabScene(
     zoneRingMat,
     pickables,
     systemAnchors,
+    livingActors,
     updateTheme,
     updateFrame,
   };
