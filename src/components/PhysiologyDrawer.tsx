@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import type {
   BioTelemetrySnapshot,
   BodySystemId,
@@ -82,9 +82,14 @@ export const PhysiologyDrawer: React.FC<PhysiologyDrawerProps> = ({
   const [lockOutcome, setLockOutcome] = useState<SessionLockOutcome | null>(null);
   const [simulateFull409, setSimulateFull409] = useState(false);
 
+  const deferredPowerW = useDeferredValue(powerW);
+  const deferredAcwr = useDeferredValue(acwr);
+  const deferredGradePct = useDeferredValue(gradePct);
+  const deferredPeriodization = useDeferredValue(periodizationInput);
+
   const activeSys = telemetry.bodySystems[selectedSystem];
-  const speedKmh = powerWattsToSpeedKmh(powerW);
-  const gradeFraction = gradePct / 100;
+  const speedKmh = powerWattsToSpeedKmh(deferredPowerW);
+  const gradeFraction = deferredGradePct / 100;
 
   const crossover = useMemo(
     () =>
@@ -104,9 +109,9 @@ export const PhysiologyDrawer: React.FC<PhysiologyDrawerProps> = ({
 
   const ewmaLoads = useMemo(() => {
     const base = 360;
-    const recent = Math.round(base * acwr * 1.15);
+    const recent = Math.round(base * deferredAcwr * 1.15);
     return [...Array(21).fill(base), ...Array(7).fill(recent)] as number[];
-  }, [acwr]);
+  }, [deferredAcwr]);
 
   const ewmaResult = useMemo(() => computeEwmaAcwr(ewmaLoads), [ewmaLoads]);
 
@@ -115,19 +120,19 @@ export const PhysiologyDrawer: React.FC<PhysiologyDrawerProps> = ({
       compareLoadScenarios(
         220,
         1.02,
-        Math.max(powerW, 340),
-        Math.max(acwr, 1.65),
+        Math.max(deferredPowerW, 340),
+        Math.max(deferredAcwr, 1.65),
         gradeFraction,
         modality,
       ),
-    [powerW, acwr, gradeFraction, modality],
+    [deferredPowerW, deferredAcwr, gradeFraction, modality],
   );
 
   const threeBlockPlans = useMemo(() => {
     return (['hypertrophy_volume', 'hyrox_hybrid', 'powerlifting_peaking'] as const).map(
-      (goal) => generatePeriodizationPlan({ ...periodizationInput, goal }, 10),
+      (goal) => generatePeriodizationPlan({ ...deferredPeriodization, goal }, 10),
     );
-  }, [periodizationInput]);
+  }, [deferredPeriodization]);
 
   const handleExportJson = () => {
     const payload = {
@@ -206,7 +211,7 @@ export const PhysiologyDrawer: React.FC<PhysiologyDrawerProps> = ({
               role="tab"
               aria-selected={active}
               data-testid={`drawer-tab-${tab.id}`}
-              onClick={() => onChangeTab(tab.id)}
+              onClick={() => startTransition(() => onChangeTab(tab.id))}
               className={`truncate rounded px-1.5 py-1.5 font-mono-num text-[10px] font-bold tracking-wide transition-colors cursor-pointer ${
                 active
                   ? 'bg-[#a3e635] text-[#08090c]'

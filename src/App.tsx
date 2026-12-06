@@ -1,4 +1,12 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import React, {
+  lazy,
+  startTransition,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { BioLabWorkbench } from './components/BioLabWorkbench';
 import { Footer } from './components/Footer';
 import type { ClubLocationId } from './components/MembershipSection';
@@ -250,21 +258,28 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-    } catch {
-      // Ignore storage quota / private-mode restrictions
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+      } catch {
+        // Ignore storage quota / private-mode restrictions
+      }
+    }, 240);
+    return () => window.clearTimeout(timer);
   }, [prefs]);
 
+  const deferredReadinessInput = useDeferredValue(prefs.readinessInput);
+  const deferredMetabolicInput = useDeferredValue(prefs.metabolicInput);
+  const deferredPeriodizationInput = useDeferredValue(prefs.periodizationInput);
+
   const readinessResult = useMemo(
-    () => computeReadinessZones(prefs.readinessInput),
-    [prefs.readinessInput],
+    () => computeReadinessZones(deferredReadinessInput),
+    [deferredReadinessInput],
   );
 
   const metabolicResult = useMemo(
-    () => computeMetabolicProfile(prefs.metabolicInput),
-    [prefs.metabolicInput],
+    () => computeMetabolicProfile(deferredMetabolicInput),
+    [deferredMetabolicInput],
   );
 
   const quote = useMemo(
@@ -351,9 +366,9 @@ export const App: React.FC = () => {
         <BioLabWorkbench
           lang={prefs.lang}
           dark={prefs.dark}
-          massKg={prefs.metabolicInput.weightKg}
+          massKg={deferredMetabolicInput.weightKg}
           readinessResult={readinessResult}
-          periodizationInput={prefs.periodizationInput}
+          periodizationInput={deferredPeriodizationInput}
           apiMode={apiMode}
           onPrintBlueprint={handlePrintBlueprint}
         />
@@ -364,7 +379,9 @@ export const App: React.FC = () => {
             input={prefs.readinessInput}
             result={readinessResult}
             onChangeInput={(readinessInput) =>
-              setPrefs((p) => ({ ...p, readinessInput }))
+              startTransition(() =>
+                setPrefs((p) => ({ ...p, readinessInput })),
+              )
             }
           />
         </Suspense>
@@ -374,7 +391,9 @@ export const App: React.FC = () => {
             lang={prefs.lang}
             input={prefs.metabolicInput}
             onChangeInput={(metabolicInput) =>
-              setPrefs((p) => ({ ...p, metabolicInput }))
+              startTransition(() =>
+                setPrefs((p) => ({ ...p, metabolicInput })),
+              )
             }
             result={metabolicResult}
             onPrintBlueprint={handlePrintBlueprint}
@@ -386,7 +405,9 @@ export const App: React.FC = () => {
             lang={prefs.lang}
             input={prefs.periodizationInput}
             onChangeInput={(periodizationInput) =>
-              setPrefs((p) => ({ ...p, periodizationInput }))
+              startTransition(() =>
+                setPrefs((p) => ({ ...p, periodizationInput })),
+              )
             }
           />
         </Suspense>

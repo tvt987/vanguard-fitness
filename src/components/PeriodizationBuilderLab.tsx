@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import type {
   ExperienceLevel,
   MuscleGroupId,
@@ -59,9 +59,12 @@ export const PeriodizationBuilderLab: React.FC<PeriodizationBuilderLabProps> = (
   const [selectedWeek, setSelectedWeek] = useState<number>(10);
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(1);
 
+  const deferredInput = useDeferredValue(input);
+  const deferredWeek = useDeferredValue(selectedWeek);
+
   const plan = useMemo(
-    () => generatePeriodizationPlan(input, selectedWeek),
-    [input, selectedWeek]
+    () => generatePeriodizationPlan(deferredInput, deferredWeek),
+    [deferredInput, deferredWeek]
   );
 
   // Clamp selected day when user switches from 6-day down to 3-day split
@@ -73,10 +76,12 @@ export const PeriodizationBuilderLab: React.FC<PeriodizationBuilderLabProps> = (
 
   const handleExperienceChange = (experience: ExperienceLevel) => {
     const defaults = DEFAULT_1RM_BY_EXPERIENCE[experience];
-    onChangeInput({
-      ...input,
-      experience,
-      oneRepMax: defaults,
+    startTransition(() => {
+      onChangeInput({
+        ...input,
+        experience,
+        oneRepMax: defaults,
+      });
     });
   };
 

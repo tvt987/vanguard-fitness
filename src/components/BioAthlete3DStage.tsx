@@ -35,6 +35,21 @@ import {
   type CoachDirectorState,
   type CoachPhaseId,
 } from '../engines/coachActivityDirector';
+import {
+  TOUR_STOP_ORDER,
+  TOUR_STOP_SPECS,
+  createCameraTourState,
+  evaluateCameraTourPose,
+  getTourStopSpecByIndex,
+  stepCameraTour,
+  type BioLabCameraTourState,
+  type MutableCameraTourPose,
+} from '../engines/bioLabCameraTour';
+import {
+  createBioLabAudioFoley,
+  type BioLabAudioFoley,
+  type BioLabAudioSample,
+} from '../engines/bioLabAudioFoley';
 import type { Lang } from '../i18n/translations';
 
 export interface BioAthlete3DStageProps {
@@ -50,6 +65,11 @@ export interface BioAthlete3DStageProps {
   readonly telemetry: BioTelemetrySnapshot;
   readonly acsmVo2MlKgMin: number;
   readonly directorState: CoachDirectorState;
+  readonly tourState?: BioLabCameraTourState;
+  readonly onToggleTour?: () => void;
+  readonly onJumpTourStop?: (stopIndex: number) => void;
+  readonly onStopTour?: () => void;
+  readonly onSyncTourStop?: (stopIndex: number) => void;
   readonly onSelectPhase: (phaseId: CoachPhaseId) => void;
   readonly onToggleAutoCycle: () => void;
   readonly onSelectSystem: (id: BodySystemId) => void;
@@ -100,6 +120,8 @@ const CAMERA_PRESETS: Readonly<Record<ExtendedCameraMode, CameraPreset>> = {
   },
 };
 
+const DEFAULT_TOUR_STATE = createCameraTourState(false);
+
 const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
   lang,
   dark,
@@ -113,6 +135,11 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
   telemetry,
   acsmVo2MlKgMin,
   directorState,
+  tourState = DEFAULT_TOUR_STATE,
+  onToggleTour,
+  onJumpTourStop,
+  onStopTour,
+  onSyncTourStop,
   onSelectPhase,
   onToggleAutoCycle,
   onSelectSystem,
@@ -122,9 +149,13 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [renderTier, setRenderTier] = useState<RenderTier>('high-gpu');
   const [hoveredSystem, setHoveredSystem] = useState<BodySystemId | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(false);
 
   const fpsBadgeRef = useRef<HTMLSpanElement | null>(null);
   const grfBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const foleyRef = useRef<BioLabAudioFoley | null>(null);
+  const tourRef = useRef<BioLabCameraTourState>(tourState);
+  const prevDirectorPhaseRef = useRef<CoachPhaseId>(directorState.phaseId);
 
   // Latest reactive props synced cleanly into refs so rAF runs with zero React re-renders
   const propsRef = useRef({
@@ -139,6 +170,8 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     simPaused,
     telemetry,
     directorState,
+    onStopTour,
+    onSyncTourStop,
     onSelectSystem,
     onPoseSample,
   });
@@ -154,6 +187,8 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     simPaused,
     telemetry,
     directorState,
+    onStopTour,
+    onSyncTourStop,
     onSelectSystem,
     onPoseSample,
   };
@@ -179,6 +214,33 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
   const pmremDarkRef = useRef<ObsidianLabPMREM | null>(null);
   const pmremLightRef = useRef<ClinicalDaylightPMREM | null>(null);
 
+  // Sync external Tour toggle / manual stop jumps without disturbing live rAF glide
+  useEffect(() => {
+    const prev = tourRef.current;
+    if (prev.active !== tourState.active || prev.stopIndex !== tourState.stopIndex) {
+      tourRef.current = tourState;
+      if (tourState.active) {
+        orbitRef.current.userYawOffset = 0;
+        orbitRef.current.userPitchOffset = 0;
+        orbitRef.current.userZoomOffset = 0;
+        foleyRef.current?.triggerCueChime('tour_stop');
+      }
+    }
+  }, [tourState]);
+
+  // Subtle audio cue when Living World phase shifts while Sound is ON
+  useEffect(() => {
+    if (prevDirectorPhaseRef.current !== directorState.phaseId) {
+      prevDirectorPhaseRef.current = directorState.phaseId;
+      foleyRef.current?.triggerCueChime('phase_shift');
+    }
+  }, [directorState.phaseId]);
+
+  // Keep foley pause state synchronized with simulation pause
+  useEffect(() => {
+    foleyRef.current?.setSimPaused(simPaused);
+  }, [simPaused]);
+
   // Reset user orbit offset on preset change
   useEffect(() => {
     orbitRef.current.userYawOffset = 0;
@@ -203,6 +265,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
   // Listen to global reset-camera hotkey
   useEffect(() => {
     const onReset = () => {
+      propsRef.current.onStopTour?.();
       orbitRef.current.userYawOffset = 0;
       orbitRef.current.userPitchOffset = 0;
       orbitRef.current.userZoomOffset = 0;
@@ -210,6 +273,13 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     window.addEventListener(STUDIO_EVENTS.resetCamera, onReset);
     return () => window.removeEventListener(STUDIO_EVENTS.resetCamera, onReset);
   }, []);
+
+  const handleToggleSound = () => {
+    const foley = foleyRef.current;
+    if (!foley) return;
+    const nextEnabled = foley.toggle();
+    setSoundEnabled(nextEnabled);
+  };
 
   useEffect(() => {
     const container = mountRef.current;
@@ -328,6 +398,10 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
         orbitRef.current.lastX = e.clientX;
         orbitRef.current.lastY = e.clientY;
         orbitRef.current.dragDist += Math.hypot(dx, dy);
+        if (orbitRef.current.dragDist > 8 && tourRef.current.active) {
+          tourRef.current = { ...tourRef.current, active: false };
+          propsRef.current.onStopTour?.();
+        }
         orbitRef.current.userYawOffset -= dx * 0.0075;
         orbitRef.current.userPitchOffset = Math.max(
           -0.25,
@@ -372,8 +446,37 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     canvas.addEventListener('pointercancel', onPointerUp);
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
+    const foley = createBioLabAudioFoley();
+    const detachFoleyLifecycle = foley.attachLifecycleListeners();
+    foleyRef.current = foley;
+
+    const tourPoseScratch: MutableCameraTourPose = {
+      yaw: CAMERA_PRESETS.studio_orbit.yaw,
+      pitch: CAMERA_PRESETS.studio_orbit.pitch,
+      dist: CAMERA_PRESETS.studio_orbit.dist,
+      targetX: CAMERA_PRESETS.studio_orbit.targetX,
+      targetY: CAMERA_PRESETS.studio_orbit.targetY,
+      targetZ: CAMERA_PRESETS.studio_orbit.targetZ,
+    };
+    const audioSampleScratch: {
+      cadenceSpm: number;
+      powerW: number;
+      karvonenZone: BioLabAudioSample['karvonenZone'];
+      peakGrfBw: number;
+      modality: MovementModalityId;
+      simPaused: boolean;
+    } = {
+      cadenceSpm: 168,
+      powerW: 240,
+      karvonenZone: 'Z3',
+      peakGrfBw: 2.6,
+      modality: 'sprint',
+      simPaused: false,
+    };
+
     let phaseRad = 0.48; // Start at dynamic stance foot-strike for vibrant Hero GRF + plantar heatmap!
     let hudTick = 0;
+    let lastWallMs = performance.now();
     const fpsTracker = createFpsTelemetryTracker(500);
     const reducedMotionQuery =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -387,6 +490,9 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
 
     runtime.start((dt, elapsedSec, scratch) => {
       const frameWorkStart = performance.now();
+      const wallDtSec = Math.min(0.2, Math.max(dt, (frameWorkStart - lastWallMs) * 0.001));
+      lastWallMs = frameWorkStart;
+
       const p = propsRef.current;
       const modSpec =
         MOVEMENT_MODALITIES.find((m) => m.id === p.modality) ?? MOVEMENT_MODALITIES[0];
@@ -401,20 +507,48 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
 
       const pose = computeMovementPose(phaseRad, p.powerW, p.acwr, p.modality);
 
-      // Exponential camera damping (zero allocations)
-      const preset = CAMERA_PRESETS[p.cameraMode];
+      // Exponential camera damping (zero allocations) — Guided Tour or Manual Preset
       const o = orbitRef.current;
-      const targetYaw = preset.yaw + o.userYawOffset;
-      const targetPitch = Math.max(0.05, Math.min(0.85, preset.pitch + o.userPitchOffset));
-      const targetDist = Math.max(1.7, Math.min(7.5, preset.dist + o.userZoomOffset));
+      let targetYaw: number;
+      let targetPitch: number;
+      let targetDist: number;
+      let targetX: number;
+      let targetY: number;
+      let targetZ: number;
+      let camDt = dt;
+
+      if (tourRef.current.active) {
+        const tourStep = stepCameraTour(tourRef.current, wallDtSec);
+        tourRef.current = tourStep.nextState;
+        if (tourStep.stopChanged) {
+          foley.triggerCueChime('tour_stop');
+          p.onSyncTourStop?.(tourStep.nextState.stopIndex);
+        }
+        evaluateCameraTourPose(tourRef.current, tourPoseScratch);
+        targetYaw = tourPoseScratch.yaw;
+        targetPitch = Math.max(0.05, Math.min(0.85, tourPoseScratch.pitch));
+        targetDist = Math.max(1.7, Math.min(7.5, tourPoseScratch.dist));
+        targetX = tourPoseScratch.targetX;
+        targetY = tourPoseScratch.targetY;
+        targetZ = tourPoseScratch.targetZ;
+        camDt = wallDtSec;
+      } else {
+        const preset = CAMERA_PRESETS[p.cameraMode];
+        targetYaw = preset.yaw + o.userYawOffset;
+        targetPitch = Math.max(0.05, Math.min(0.85, preset.pitch + o.userPitchOffset));
+        targetDist = Math.max(1.7, Math.min(7.5, preset.dist + o.userZoomOffset));
+        targetX = preset.targetX;
+        targetY = preset.targetY;
+        targetZ = preset.targetZ;
+      }
 
       const dampK = 7.5;
-      o.yaw = dampValue(o.yaw, targetYaw, dampK, dt);
-      o.pitch = dampValue(o.pitch, targetPitch, dampK, dt);
-      o.dist = dampValue(o.dist, targetDist, dampK, dt);
-      o.tx = dampValue(o.tx, preset.targetX, dampK, dt);
-      o.ty = dampValue(o.ty, preset.targetY, dampK, dt);
-      o.tz = dampValue(o.tz, preset.targetZ, dampK, dt);
+      o.yaw = dampValue(o.yaw, targetYaw, dampK, camDt);
+      o.pitch = dampValue(o.pitch, targetPitch, dampK, camDt);
+      o.dist = dampValue(o.dist, targetDist, dampK, camDt);
+      o.tx = dampValue(o.tx, targetX, dampK, camDt);
+      o.ty = dampValue(o.ty, targetY, dampK, camDt);
+      o.tz = dampValue(o.tz, targetZ, dampK, camDt);
 
       const cosP = Math.cos(o.pitch);
       camera.position.set(
@@ -443,6 +577,14 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
         choreography,
       });
 
+      audioSampleScratch.cadenceSpm = p.telemetry.cadenceSpm;
+      audioSampleScratch.powerW = p.powerW;
+      audioSampleScratch.karvonenZone = p.telemetry.karvonenZone;
+      audioSampleScratch.peakGrfBw = pose.jointTorques.peakGrfBw;
+      audioSampleScratch.modality = p.modality;
+      audioSampleScratch.simPaused = p.simPaused;
+      foley.stepTelemetry(dt, audioSampleScratch, frameWorkStart);
+
       const frameWorkMs = Math.max(0.8, performance.now() - frameWorkStart);
       const effectiveFrameMs =
         runtime.tierProfile.minFrameIntervalMs > 0 ? frameWorkMs : dt * 1000;
@@ -466,6 +608,9 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
     runtime.renderSingleFrame(0.016);
 
     return () => {
+      detachFoleyLifecycle();
+      foley.dispose();
+      foleyRef.current = null;
       reducedMotionQuery?.removeEventListener?.('change', onMotionPrefChange);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
@@ -484,6 +629,7 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
 
   const activeSys = telemetry.bodySystems[hoveredSystem ?? selectedSystem];
   const activePhaseSpec = getCoachPhaseSpec(directorState.phaseId);
+  const activeTourSpec = getTourStopSpecByIndex(tourState.stopIndex);
   const verdictStyle =
     telemetry.acwrVerdict === 'INJURY DANGER'
       ? 'border-rose-500/60 bg-rose-950/85 text-rose-200'
@@ -554,6 +700,136 @@ const BioAthlete3DStage: React.FC<BioAthlete3DStageProps> = ({
             | {renderTier === 'high-gpu' ? 'GPU' : 'SW'}
           </span>
         </div>
+      </div>
+
+      {/* Wave 19 Compact Stage Toolbar: Procedural Foley Audio (Opt-In) + 4-Stop Guided Tour */}
+      <div
+        data-testid="stage-media-toolbar"
+        className="absolute right-3 top-12 z-20 flex flex-col items-end gap-1.5"
+      >
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="stage-audio-toggle"
+            aria-pressed={soundEnabled}
+            onClick={handleToggleSound}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono-num text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              soundEnabled
+                ? 'border-lime-400/90 bg-[#0b1628]/95 text-lime-300'
+                : 'border-slate-700/85 bg-[#0b1628]/92 text-slate-300 hover:border-slate-500 hover:text-slate-100'
+            }`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3 w-3 shrink-0"
+              aria-hidden="true"
+            >
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              {soundEnabled ? (
+                <>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                </>
+              ) : (
+                <>
+                  <line x1="22" y1="9" x2="16" y2="15" />
+                  <line x1="16" y1="9" x2="22" y2="15" />
+                </>
+              )}
+            </svg>
+            <span>
+              {lang === 'en'
+                ? soundEnabled
+                  ? 'Sound: ON'
+                  : 'Sound: OFF'
+                : soundEnabled
+                  ? 'Âm Thanh: BẬT'
+                  : 'Âm Thanh: TẮT'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="stage-tour-toggle"
+            aria-pressed={tourState.active}
+            onClick={() => onToggleTour?.()}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono-num text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              tourState.active
+                ? 'border-cyan-400/90 bg-cyan-500/20 text-cyan-200'
+                : 'border-slate-700/85 bg-[#0b1628]/92 text-slate-200 hover:border-cyan-400/70 hover:text-cyan-200'
+            }`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3 w-3 shrink-0"
+              aria-hidden="true"
+            >
+              <path d="M23 7l-7 5 7 5V7z" />
+              <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+            </svg>
+            <span>
+              {tourState.active
+                ? `Tour ${tourState.stopIndex + 1}/${TOUR_STOP_ORDER.length}`
+                : lang === 'en'
+                  ? 'Tour'
+                  : 'Tour 3D'}
+            </span>
+          </button>
+        </div>
+
+        {tourState.active && (
+          <div
+            data-testid="stage-tour-banner"
+            className="flex max-w-[290px] sm:max-w-[360px] items-center gap-2 rounded-lg border border-cyan-500/55 bg-[#0b1628]/95 px-2.5 py-1 font-mono-num text-[10px] text-slate-100"
+          >
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: activeTourSpec.accentHex }}
+            />
+            <span className="truncate font-semibold text-cyan-200">
+              <span className="hidden sm:inline">
+                {lang === 'en' ? activeTourSpec.labelEn : activeTourSpec.labelVi}
+              </span>
+              <span className="sm:hidden">
+                {lang === 'en' ? activeTourSpec.shortEn : activeTourSpec.shortVi}
+              </span>
+            </span>
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              {TOUR_STOP_ORDER.map((stopId, idx) => {
+                const stopSpec = TOUR_STOP_SPECS[stopId];
+                const isCurrent = tourState.stopIndex === idx;
+                return (
+                  <button
+                    key={stopId}
+                    type="button"
+                    data-testid={`stage-tour-stop-${idx}`}
+                    aria-label={lang === 'en' ? stopSpec.labelEn : stopSpec.labelVi}
+                    aria-pressed={isCurrent}
+                    onClick={() => onJumpTourStop?.(idx)}
+                    className={`h-4 w-4 rounded border text-[9px] font-bold leading-none transition-colors cursor-pointer ${
+                      isCurrent
+                        ? 'border-cyan-300 bg-cyan-400 text-[#08090c]'
+                        : 'border-slate-700 bg-slate-900/90 text-slate-400 hover:border-slate-500 hover:text-slate-100'
+                    }`}
+                  >
+                    {idx + 1}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bottom-Left Compact Picked/Hovered Muscle Callout (Zero Label Soup) */}

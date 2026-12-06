@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useDeferredValue, useState } from 'react';
 import type {
   ActivityLevel,
   MetabolicInput,
@@ -69,7 +69,8 @@ export const MetabolicLabSection: React.FC<MetabolicLabSectionProps> = ({
   const plotW = chartW - padL - padR;
   const plotH = chartH - padT - padB;
 
-  const allValues = result.trajectory.flatMap((p) => [p.weightKg, p.leanMassKg]);
+  const deferredTrajectory = useDeferredValue(result.trajectory);
+  const allValues = deferredTrajectory.flatMap((p) => [p.weightKg, p.leanMassKg]);
   const rawMin = Math.min(...allValues);
   const rawMax = Math.max(...allValues);
   const yMin = Math.floor(rawMin - 3);
@@ -79,11 +80,11 @@ export const MetabolicLabSection: React.FC<MetabolicLabSectionProps> = ({
   const xForWeek = (week: number) => padL + (week / 12) * plotW;
   const yForKg = (kg: number) => padT + plotH - ((kg - yMin) / ySpan) * plotH;
 
-  const weightPath = result.trajectory
+  const weightPath = deferredTrajectory
     .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${xForWeek(p.week).toFixed(1)} ${yForKg(p.weightKg).toFixed(1)}`)
     .join(' ');
 
-  const leanPath = result.trajectory
+  const leanPath = deferredTrajectory
     .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${xForWeek(p.week).toFixed(1)} ${yForKg(p.leanMassKg).toFixed(1)}`)
     .join(' ');
 
@@ -94,7 +95,7 @@ export const MetabolicLabSection: React.FC<MetabolicLabSectionProps> = ({
   );
 
   const activePoint =
-    result.trajectory[selectedWeek] ?? result.trajectory[result.trajectory.length - 1];
+    deferredTrajectory[selectedWeek] ?? deferredTrajectory[deferredTrajectory.length - 1];
 
   const formatSigned = (n: number, unit: string) =>
     `${n > 0 ? '+' : ''}${n.toFixed(1)} ${unit}`;

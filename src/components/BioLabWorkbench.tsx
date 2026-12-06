@@ -1,4 +1,14 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  lazy,
+  startTransition,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   BODY_SYSTEM_ORDER,
   computeBioTelemetry,
@@ -13,6 +23,13 @@ import {
   type CoachDirectorState,
   type CoachPhaseId,
 } from '../engines/coachActivityDirector';
+import {
+  createCameraTourState,
+  jumpCameraTourStop,
+  stopCameraTour,
+  toggleCameraTour,
+  type BioLabCameraTourState,
+} from '../engines/bioLabCameraTour';
 import {
   LAB_MAX_POWER_W,
   LAB_MIN_POWER_W,
@@ -76,6 +93,9 @@ export const BioLabWorkbench: React.FC<BioLabWorkbenchProps> = ({
   const [directorState, setDirectorState] = useState<CoachDirectorState>(() =>
     createCoachDirectorState('warmup_scan', true),
   );
+  const [tourState, setTourState] = useState<BioLabCameraTourState>(() =>
+    createCameraTourState(false),
+  );
   const prevPhaseRef = useRef<CoachPhaseId>(directorState.phaseId);
 
   useEffect(() => {
@@ -91,7 +111,9 @@ export const BioLabWorkbench: React.FC<BioLabWorkbenchProps> = ({
   useEffect(() => {
     if (!directorState.autoCycle || simPaused) return;
     const id = window.setInterval(() => {
-      setDirectorState((prev) => stepCoachDirector(prev, 0.25));
+      startTransition(() => {
+        setDirectorState((prev) => stepCoachDirector(prev, 0.25));
+      });
     }, 250);
     return () => window.clearInterval(id);
   }, [directorState.autoCycle, simPaused]);
@@ -101,65 +123,112 @@ export const BioLabWorkbench: React.FC<BioLabWorkbenchProps> = ({
     if (prevPhaseRef.current === directorState.phaseId) return;
     prevPhaseRef.current = directorState.phaseId;
     const spec = getCoachPhaseSpec(directorState.phaseId);
-    setCompareFatigue(false);
-    setPowerW(spec.recommendedPowerW);
-    setAcwr(spec.recommendedAcwr);
-    setModality(spec.recommendedModality);
-    setSelectedSystem(spec.recommendedSystem);
+    startTransition(() => {
+      setCompareFatigue(false);
+      setPowerW(spec.recommendedPowerW);
+      setAcwr(spec.recommendedAcwr);
+      setModality(spec.recommendedModality);
+      setSelectedSystem(spec.recommendedSystem);
+    });
   }, [directorState.phaseId]);
 
   const handleSelectCoachPhase = (phaseId: CoachPhaseId) => {
     setSimPaused(false);
     setPhaseOverride(null);
-    setDirectorState((prev) => selectCoachPhase(prev, phaseId, false));
     const spec = getCoachPhaseSpec(phaseId);
-    setCompareFatigue(false);
-    setPowerW(spec.recommendedPowerW);
-    setAcwr(spec.recommendedAcwr);
-    setModality(spec.recommendedModality);
-    setSelectedSystem(spec.recommendedSystem);
+    startTransition(() => {
+      setDirectorState((prev) => selectCoachPhase(prev, phaseId, false));
+      setCompareFatigue(false);
+      setPowerW(spec.recommendedPowerW);
+      setAcwr(spec.recommendedAcwr);
+      setModality(spec.recommendedModality);
+      setSelectedSystem(spec.recommendedSystem);
+    });
   };
 
   const handleToggleAutoCycle = () => {
-    setDirectorState((prev) => toggleCoachAutoCycle(prev));
+    startTransition(() => {
+      setDirectorState((prev) => toggleCoachAutoCycle(prev));
+    });
   };
+
+  const handleToggleTour = useCallback(() => {
+    setTourState((prev) => toggleCameraTour(prev));
+  }, []);
+
+  const handleJumpTourStop = useCallback((stopIndex: number) => {
+    setTourState((prev) => jumpCameraTourStop(prev, stopIndex));
+  }, []);
+
+  const handleStopTour = useCallback(() => {
+    setTourState((prev) => stopCameraTour(prev));
+  }, []);
+
+  const handleSyncTourStop = useCallback((stopIndex: number) => {
+    startTransition(() => {
+      setTourState((prev) =>
+        prev.active && prev.stopIndex !== stopIndex
+          ? {
+              ...prev,
+              prevStopIndex: prev.stopIndex,
+              stopIndex,
+              stopElapsedSec: 0,
+            }
+          : prev,
+      );
+    });
+  }, []);
 
   const effectiveAcwr = compareFatigue ? 1.65 : acwr;
   const effectivePower = compareFatigue ? Math.max(powerW, 360) : powerW;
+
+  const deferredPower = useDeferredValue(effectivePower);
+  const deferredAcwr = useDeferredValue(effectiveAcwr);
+  const deferredGradePct = useDeferredValue(gradePct);
+  const deferredPhaseOverride = useDeferredValue(phaseOverride);
 
   const telemetry = useMemo(
     () => computeBioTelemetry(Math.min(effectivePower, 380), effectiveAcwr),
     [effectivePower, effectiveAcwr],
   );
 
+  const deferredTelemetry = useMemo(
+    () => computeBioTelemetry(Math.min(deferredPower, 380), deferredAcwr),
+    [deferredPower, deferredAcwr],
+  );
+
   const latestPose = useMemo(
     () =>
       computeMovementPose(
-        (phaseOverride ?? 0.24) * Math.PI * 2,
-        effectivePower,
-        effectiveAcwr,
+        (deferredPhaseOverride ?? 0.24) * Math.PI * 2,
+        deferredPower,
+        deferredAcwr,
         modality,
       ),
-    [phaseOverride, effectivePower, effectiveAcwr, modality],
+    [deferredPhaseOverride, deferredPower, deferredAcwr, modality],
   );
 
   const acsmVo2 = useMemo(
-    () => computeAcsmRunningVo2(powerWattsToSpeedKmh(effectivePower), gradePct / 100),
-    [effectivePower, gradePct],
+    () => computeAcsmRunningVo2(powerWattsToSpeedKmh(deferredPower), deferredGradePct / 100),
+    [deferredPower, deferredGradePct],
   );
 
   const handleInjectOvertraining = () => {
-    setCompareFatigue(false);
-    setPowerW(380);
-    setAcwr(1.65);
-    setSelectedSystem('calves_achilles');
+    startTransition(() => {
+      setCompareFatigue(false);
+      setPowerW(380);
+      setAcwr(1.65);
+      setSelectedSystem('calves_achilles');
+    });
   };
 
   const handlePrescribeDeload = () => {
-    setCompareFatigue(false);
-    setPowerW(165);
-    setAcwr(0.98);
-    setSelectedSystem('cardiopulmonary');
+    startTransition(() => {
+      setCompareFatigue(false);
+      setPowerW(165);
+      setAcwr(0.98);
+      setSelectedSystem('cardiopulmonary');
+    });
   };
 
   const cameras: ReadonlyArray<{
@@ -344,11 +413,18 @@ export const BioLabWorkbench: React.FC<BioLabWorkbenchProps> = ({
               telemetry={telemetry}
               acsmVo2MlKgMin={acsmVo2}
               directorState={directorState}
+              tourState={tourState}
+              onToggleTour={handleToggleTour}
+              onJumpTourStop={handleJumpTourStop}
+              onStopTour={handleStopTour}
+              onSyncTourStop={handleSyncTourStop}
               onSelectPhase={handleSelectCoachPhase}
               onToggleAutoCycle={handleToggleAutoCycle}
               onSelectSystem={(id) => {
-                setSelectedSystem(id);
-                setDrawerTab('anatomy');
+                startTransition(() => {
+                  setSelectedSystem(id);
+                  setDrawerTab('anatomy');
+                });
               }}
             />
           </Suspense>
@@ -392,15 +468,17 @@ export const BioLabWorkbench: React.FC<BioLabWorkbenchProps> = ({
               activeTab={drawerTab}
               onChangeTab={setDrawerTab}
               selectedSystem={selectedSystem}
-              powerW={effectivePower}
-              acwr={effectiveAcwr}
-              gradePct={gradePct}
-              onChangeGradePct={setGradePct}
+              powerW={deferredPower}
+              acwr={deferredAcwr}
+              gradePct={deferredGradePct}
+              onChangeGradePct={(pct) => startTransition(() => setGradePct(pct))}
               massKg={massKg}
               modality={modality}
               compareFatigue={compareFatigue}
-              onToggleCompareFatigue={() => setCompareFatigue((v) => !v)}
-              telemetry={telemetry}
+              onToggleCompareFatigue={() =>
+                startTransition(() => setCompareFatigue((v) => !v))
+              }
+              telemetry={deferredTelemetry}
               latestPose={latestPose}
               readinessResult={readinessResult}
               periodizationInput={periodizationInput}
@@ -488,7 +566,10 @@ export const BioLabWorkbench: React.FC<BioLabWorkbenchProps> = ({
                   key={cam.id}
                   type="button"
                   data-testid={`cam-preset-${cam.id}`}
-                  onClick={() => setCameraMode(cam.id)}
+                  onClick={() => {
+                    handleStopTour();
+                    setCameraMode(cam.id);
+                  }}
                   className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2 py-1.5 font-mono-num text-[10px] font-bold cursor-pointer ${
                     active
                       ? 'border-[#a3e635] bg-[#a3e635] text-[#08090c]'

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import type {
   AthleteTier,
   ReadinessPresetId,
@@ -78,20 +78,25 @@ export const PerformanceReadinessLab: React.FC<PerformanceReadinessLabProps> = (
   );
   const [selectedCurveIdx, setSelectedCurveIdx] = useState<number>(8); // 85% HRR near LT2
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(6); // Today
+  const deferredResult = useDeferredValue(result);
 
   const autoTanaka = useMemo(() => computeTanakaMaxHr(input.age), [input.age]);
   const isCustomMaxHr = input.customMaxHr !== null;
 
   const updateInput = (patch: Partial<ReadinessZonesInput>) => {
     setActivePreset(null);
-    onChangeInput({ ...input, ...patch });
+    startTransition(() => {
+      onChangeInput({ ...input, ...patch });
+    });
   };
 
   const applyPreset = (presetId: ReadinessPresetId) => {
     const found = READINESS_PRESETS.find((p) => p.id === presetId);
     if (!found) return;
     setActivePreset(presetId);
-    onChangeInput({ ...found.input });
+    startTransition(() => {
+      onChangeInput({ ...found.input });
+    });
   };
 
   const handleExportCsv = () => {
@@ -117,7 +122,7 @@ export const PerformanceReadinessLab: React.FC<PerformanceReadinessLabProps> = (
   const maxLactateAxis = Math.max(
     10,
     Math.ceil(
-      Math.max(...result.lactateCurve.map((p) => p.lactateMmol)) + 0.8
+      Math.max(...deferredResult.lactateCurve.map((p) => p.lactateMmol)) + 0.8
     )
   );
 
@@ -126,7 +131,7 @@ export const PerformanceReadinessLab: React.FC<PerformanceReadinessLabProps> = (
   const yForLac = (mmol: number) =>
     lacPadT + lacPlotH - (mmol / maxLactateAxis) * lacPlotH;
 
-  const lactatePathD = result.lactateCurve
+  const lactatePathD = deferredResult.lactateCurve
     .map(
       (pt, idx) =>
         `${idx === 0 ? 'M' : 'L'} ${xForPct(pt.pctHrr).toFixed(1)} ${yForLac(pt.lactateMmol).toFixed(1)}`
@@ -135,15 +140,15 @@ export const PerformanceReadinessLab: React.FC<PerformanceReadinessLabProps> = (
 
   const lactateAreaD = `${lactatePathD} L ${xForPct(100).toFixed(1)} ${(lacPadT + lacPlotH).toFixed(1)} L ${xForPct(45).toFixed(1)} ${(lacPadT + lacPlotH).toFixed(1)} Z`;
 
-  const lt1X = xForPct(result.lt1.pctHrr);
-  const lt1Y = yForLac(result.lt1.lactateMmol);
-  const lt2X = xForPct(result.lt2.pctHrr);
-  const lt2Y = yForLac(result.lt2.lactateMmol);
+  const lt1X = xForPct(deferredResult.lt1.pctHrr);
+  const lt1Y = yForLac(deferredResult.lt1.lactateMmol);
+  const lt2X = xForPct(deferredResult.lt2.pctHrr);
+  const lt2Y = yForLac(deferredResult.lt2.lactateMmol);
 
   const inspectedCurvePoint =
-    result.lactateCurve[
-      Math.min(selectedCurveIdx, result.lactateCurve.length - 1)
-    ] ?? result.lactateCurve[0];
+    deferredResult.lactateCurve[
+      Math.min(selectedCurveIdx, deferredResult.lactateCurve.length - 1)
+    ] ?? deferredResult.lactateCurve[0];
 
   // --- SVG 2: 7-Day HRV & ACWR Telemetry Sparkline Geometry ---
   const spW = 600;
@@ -156,11 +161,11 @@ export const PerformanceReadinessLab: React.FC<PerformanceReadinessLabProps> = (
   const spPlotH = spH - spPadT - spPadB;
   const dayStep = spPlotW / 7;
 
-  const hrvValues = result.telemetry7Day.map((d) => d.hrvMs);
+  const hrvValues = deferredResult.telemetry7Day.map((d) => d.hrvMs);
   const maxHrvAxis = Math.max(100, Math.ceil((Math.max(...hrvValues) + 14) / 10) * 10);
   const minHrvAxis = Math.max(10, Math.floor((Math.min(...hrvValues) - 14) / 10) * 10);
   const minAcwrAxis = 0.4;
-  const maxAcwrAxis = Math.max(1.8, Math.ceil((Math.max(...result.telemetry7Day.map((d) => d.acwr)) + 0.15) * 10) / 10);
+  const maxAcwrAxis = Math.max(1.8, Math.ceil((Math.max(...deferredResult.telemetry7Day.map((d) => d.acwr)) + 0.15) * 10) / 10);
 
   const xForDay = (idx: number) => spPadL + (idx + 0.5) * dayStep;
   const yForHrv = (hrv: number) =>
@@ -172,14 +177,14 @@ export const PerformanceReadinessLab: React.FC<PerformanceReadinessLabProps> = (
     spPlotH -
     ((acwr - minAcwrAxis) / Math.max(0.4, maxAcwrAxis - minAcwrAxis)) * spPlotH;
 
-  const acwrPathD = result.telemetry7Day
+  const acwrPathD = deferredResult.telemetry7Day
     .map(
       (d, idx) =>
         `${idx === 0 ? 'M' : 'L'} ${xForDay(idx).toFixed(1)} ${yForAcwr(d.acwr).toFixed(1)}`
     )
     .join(' ');
 
-  const hrvLineD = result.telemetry7Day
+  const hrvLineD = deferredResult.telemetry7Day
     .map(
       (d, idx) =>
         `${idx === 0 ? 'M' : 'L'} ${xForDay(idx).toFixed(1)} ${yForHrv(d.hrvMs).toFixed(1)}`
@@ -187,9 +192,9 @@ export const PerformanceReadinessLab: React.FC<PerformanceReadinessLabProps> = (
     .join(' ');
 
   const inspectedDay =
-    result.telemetry7Day[
-      Math.min(selectedDayIdx, result.telemetry7Day.length - 1)
-    ] ?? result.telemetry7Day[6];
+    deferredResult.telemetry7Day[
+      Math.min(selectedDayIdx, deferredResult.telemetry7Day.length - 1)
+    ] ?? deferredResult.telemetry7Day[6];
 
   // --- Tier Colors (GREEN / AMBER / RED) ---
   const tierPalette =
